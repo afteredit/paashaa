@@ -13,6 +13,11 @@ const source = fs.readdirSync(root)
   .map((name) => fs.readFileSync(path.join(root, name), 'utf8'))
   .join('\n\n');
 
+test('single-file code.js bundle stays in sync with the modular Apps Script sources', () => {
+  const bundle = fs.readFileSync(path.join(root, 'code.js'), 'utf8');
+  assert.equal(bundle, source);
+});
+
 function createBotContext() {
   const context = {
     __owner: '9001',
