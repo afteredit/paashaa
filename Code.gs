@@ -19,13 +19,33 @@ const PROPERTY_KEYS_ = Object.freeze({
   SPREADSHEET_ID: 'SPREADSHEET_ID',
   BOT_TOKEN: 'BOT_TOKEN',
   OWNER_ID: 'OWNER_ID',
+  OWNER_ID_LOCKED: 'OWNER_ID_LOCKED',
+  BACKUP_ADMIN_EMAIL: 'BACKUP_ADMIN_EMAIL',
   WEB_APP_URL: 'WEB_APP_URL',
   WEBHOOK_SECRET: 'WEBHOOK_SECRET'
 });
 
 const SCHEMAS_ = Object.freeze([
   { name: 'Settings', headers: ['key', 'value', 'updated_at'] },
-  { name: 'ErrorLogs', headers: ['timestamp', 'source', 'message', 'update_id'] }
+  { name: 'ErrorLogs', headers: ['timestamp', 'source', 'message', 'update_id'] },
+  { name: 'Users', headers: ['telegram_id', 'username', 'first_name', 'last_name', 'status', 'created_at', 'last_seen_at', 'notes'] },
+  { name: 'Remixers', headers: ['telegram_id', 'display_name', 'title', 'plan', 'permissions_json', 'channel_ids_json', 'status', 'starts_at', 'expires_at', 'created_at', 'created_by'] },
+  { name: 'Roles', headers: ['role_id', 'name', 'permissions_json', 'created_at', 'created_by'] },
+  { name: 'Channels', headers: ['channel_id', 'owner_id', 'display_name', 'description', 'status', 'settings_json', 'created_at', 'updated_at'] },
+  { name: 'Remixes', headers: ['remix_id', 'owner_id', 'channel_id', 'title', 'artist', 'remixer_name', 'description', 'hashtags', 'instagram_url', 'remixer_telegram', 'additional_links_json', 'cover_file_id', 'video_file_id', 'audio_file_id', 'audio_file_name', 'audio_duration', 'demo_file_id', 'demo_mode', 'ad_id', 'access_level', 'status', 'channel_message_id', 'created_at', 'published_at', 'downloads_total', 'video_url', 'published_media_type', 'demo_message_id'] },
+  { name: 'VIPPlans', headers: ['plan_id', 'name', 'price', 'currency', 'duration_days', 'features_json', 'active', 'created_at', 'owner_id'] },
+  { name: 'VIPSubscriptions', headers: ['subscription_id', 'user_id', 'plan_id', 'starts_at', 'expires_at', 'status', 'created_by', 'payment_id', 'created_at', 'owner_id'] },
+  { name: 'Payments', headers: ['payment_id', 'user_id', 'plan_id', 'amount', 'currency', 'provider', 'provider_reference', 'receipt_file_id', 'status', 'reviewed_by', 'created_at', 'updated_at', 'owner_id'] },
+  { name: 'Ads', headers: ['ad_id', 'owner_id', 'title', 'text', 'media_type', 'media_file_id', 'target_url', 'button_text', 'starts_at', 'ends_at', 'target_group', 'placement', 'status', 'views', 'clicks', 'created_at'] },
+  { name: 'Downloads', headers: ['download_id', 'user_id', 'remix_id', 'channel_id', 'requested_at', 'status', 'source'] },
+  { name: 'Favorites', headers: ['favorite_id', 'user_id', 'remix_id', 'created_at'] },
+  { name: 'MembershipChannels', headers: ['membership_id', 'owner_id', 'scope_type', 'scope_id', 'channel_id', 'label', 'invite_url', 'status', 'created_at'] },
+  { name: 'Sessions', headers: ['telegram_id', 'state', 'step', 'data_json', 'updated_at', 'expires_at'] },
+  { name: 'BroadcastQueue', headers: ['job_id', 'owner_id', 'kind', 'text', 'file_id', 'channel_id', 'message_id', 'remix_id', 'target_group', 'status', 'cursor', 'success_count', 'failure_count', 'created_at', 'updated_at', 'created_by'] },
+  { name: 'PublishQueue', headers: ['job_id', 'remix_id', 'scheduled_at', 'status', 'created_at', 'created_by'] },
+  { name: 'ActivityLogs', headers: ['log_id', 'actor_id', 'scope', 'action', 'target_id', 'result', 'created_at', 'details_json'] },
+  { name: 'SupportTickets', headers: ['ticket_id', 'user_id', 'category', 'status', 'assigned_to', 'subject', 'created_at', 'updated_at', 'owner_id'] },
+  { name: 'TicketMessages', headers: ['message_id', 'ticket_id', 'sender_id', 'text', 'file_id', 'created_at'] }
 ]);
 
 const MANAGED_TRIGGER_NAMES_ = Object.freeze([
@@ -52,6 +72,7 @@ function onOpen() {
     .addItem('🔍 عیب‌یابی کامل', 'diagnoseAll')
     .addItem('نصب تریگرهای پس‌زمینه', 'installAllTriggers')
     .addItem('اجرای نظافت عمومی الان', 'runMaintenanceNow')
+    .addItem('🗂 ایجاد نسخهٔ پشتیبان', 'backupSpreadsheetNow')
     .addToUi();
 }
 
@@ -63,13 +84,18 @@ function setupProject() {
       throw new Error('این اسکریپت را از داخل Google Sheet و از مسیر Extensions → Apps Script باز کنید.');
     }
 
-    PropertiesService.getScriptProperties().setProperty(
-      PROPERTY_KEYS_.SPREADSHEET_ID,
-      spreadsheet.getId()
-    );
+    const properties = PropertiesService.getScriptProperties();
+    properties.setProperty(PROPERTY_KEYS_.SPREADSHEET_ID, spreadsheet.getId());
+    if (!properties.getProperty(PROPERTY_KEYS_.BACKUP_ADMIN_EMAIL)) {
+      const setupAdminEmail = activeGoogleEmail_();
+      if (setupAdminEmail) properties.setProperty(PROPERTY_KEYS_.BACKUP_ADMIN_EMAIL, setupAdminEmail);
+    }
     ensureSchemas_(spreadsheet);
     ensureDefaultSetting_(spreadsheet, 'OWNER_ID', '');
     ensureDefaultSetting_(spreadsheet, 'DEFAULT_LANGUAGE', 'fa');
+    ensureDefaultSetting_(spreadsheet, 'VIP_PAYMENT_INFO', 'برای پرداخت دستی، لطفاً با پشتیبانی تماس بگیرید.');
+    ensureDefaultSetting_(spreadsheet, 'PUBLIC_CHANNELS_TEXT', '');
+    ensureDefaultRoles_(spreadsheet);
 
     // Use Spreadsheet.toast (not SpreadsheetApp.toast).
     uiToast_('✅ دیتابیس آماده شد؛ ساختار را می‌توانید هر زمان امن دوباره اجرا کنید.', 'راه‌اندازی');
@@ -95,17 +121,58 @@ function saveBotToken() {
 /** Sets the trusted owner from the spreadsheet UI only. */
 function setOwnerId() {
   runMenuAction_('ثبت شناسه مالک', function () {
-    const ownerId = promptText_('ثبت شناسهٔ مالک', 'شناسهٔ عددی تلگرام مالک را وارد کنید. این مقدار را از بات‌های نمایش شناسه بگیرید.');
+    const properties = PropertiesService.getScriptProperties();
+    const configuredOwner = properties.getProperty(PROPERTY_KEYS_.OWNER_ID) || '';
+    const locked = properties.getProperty(PROPERTY_KEYS_.OWNER_ID_LOCKED) === 'true';
+    const legacySheetOwner = getSetting_('OWNER_ID');
+    if (configuredOwner) {
+      if (!locked) properties.setProperty(PROPERTY_KEYS_.OWNER_ID_LOCKED, 'true');
+      uiAlert_('مالک از قبل ثبت شده است', 'شناسهٔ مالک اصلی تغییرناپذیر است و دوباره تنظیم نمی‌شود.');
+      return;
+    }
+    if (locked || legacySheetOwner) {
+      uiAlert_('ثبت مالک قفل است', 'شناسهٔ مالک در تنظیمات قبلی وجود دارد اما Script Property مالک در دسترس نیست. برای جلوگیری از تغییر ناخواسته، ثبت مجدد انجام نشد؛ تنظیمات پروژه را فقط از مسیر مدیریتی مورداعتماد بازیابی کنید.');
+      return;
+    }
+
+    const configuredAdminEmail = String(properties.getProperty(PROPERTY_KEYS_.BACKUP_ADMIN_EMAIL) || '').trim().toLowerCase();
+    const activeAdminEmail = activeGoogleEmail_();
+    if (!configuredAdminEmail || !activeAdminEmail || activeAdminEmail !== configuredAdminEmail) {
+      throw new Error('ثبت مالک فقط از حساب Google ثبت‌شده هنگام اجرای اولیهٔ ساخت دیتابیس مجاز است. اگر property خالی است، مدیر مورداعتماد می‌تواند BACKUP_ADMIN_EMAIL را تنظیم کند؛ اگر Session ایمیل حساب جاری را نمی‌خواند، این مسیر عمداً fail-closed می‌ماند.');
+    }
+
+    const ownerId = promptText_('ثبت شناسهٔ مالک', 'شناسهٔ عددی تلگرام مالک را وارد کنید. این مقدار فقط یک‌بار ثبت و قفل می‌شود.');
     if (ownerId === null) return;
-    if (!/^\d{1,20}$/.test(ownerId) || /^0+$/.test(ownerId)) {
+    if (!/^\d{1,20}$/.test(ownerId) || /^0+$/.test(ownerId) || !Number.isSafeInteger(Number(ownerId))) {
       throw new Error('شناسهٔ مالک باید یک عدد مثبت باشد.');
     }
 
-    PropertiesService.getScriptProperties().setProperty(PROPERTY_KEYS_.OWNER_ID, ownerId);
+    const setupLock = LockService.getScriptLock();
+    if (!setupLock.tryLock(1000)) throw new Error('ثبت شناسهٔ مالک هم‌اکنون در حال انجام است؛ کمی بعد دوباره تلاش کنید.');
+    let ownerRegistered = false;
+    try {
+      const currentOwner = properties.getProperty(PROPERTY_KEYS_.OWNER_ID) || '';
+      const currentLocked = properties.getProperty(PROPERTY_KEYS_.OWNER_ID_LOCKED) === 'true';
+      if (currentOwner) {
+        if (!currentLocked) properties.setProperty(PROPERTY_KEYS_.OWNER_ID_LOCKED, 'true');
+        uiAlert_('مالک از قبل ثبت شده است', 'شناسهٔ مالک اصلی تغییرناپذیر است و دوباره تنظیم نمی‌شود.');
+        return;
+      }
+      if (currentLocked) {
+        uiAlert_('ثبت مالک قفل است', 'ثبت مالک قبلاً قفل شده و مقدار قابل‌تغییر نیست.');
+        return;
+      }
+      properties.setProperty(PROPERTY_KEYS_.OWNER_ID, ownerId);
+      properties.setProperty(PROPERTY_KEYS_.OWNER_ID_LOCKED, 'true');
+      ownerRegistered = true;
+    } finally {
+      setupLock.releaseLock();
+    }
+    if (!ownerRegistered) return;
     const spreadsheet = getSpreadsheet_();
     ensureSchemas_(spreadsheet);
     upsertSetting_(spreadsheet, 'OWNER_ID', ownerId);
-    uiAlert_('مالک ثبت شد', '✅ شناسهٔ مالک ذخیره شد. برای امنیت، شناسه در پیام تأیید نمایش داده نمی‌شود.');
+    uiAlert_('مالک ثبت شد', '✅ شناسهٔ مالک ذخیره شد و تغییرناپذیر است. برای امنیت، شناسه در پیام تأیید نمایش داده نمی‌شود.');
   });
 }
 
@@ -280,7 +347,7 @@ function installAllTriggers() {
       }
     });
     createManagedTriggers_();
-    uiAlert_('تریگرها نصب شدند', '✅ چهار تریگر کاری و یک تریگر هفتگیِ ترمیم نصب شدند.\nسه تابع صف تا زمان اضافه‌شدن منطق بات، عمداً خالی هستند.');
+    uiAlert_('تریگرها نصب شدند', '✅ چهار تریگر کاری و یک تریگر هفتگیِ ترمیم نصب شدند. انتشار زمان‌بندی‌شده، ارسال همگانی، و اعلان پایان اشتراک در صف‌های محدود اجرا می‌شوند.');
   });
 }
 
@@ -289,6 +356,25 @@ function runMaintenanceNow() {
   runMenuAction_('نظافت عمومی', function () {
     maintenanceJob();
     uiAlert_('نظافت عمومی', '✅ نگهداری عمومی انجام شد.');
+  });
+}
+
+/** Creates a private, manual copy of the bound spreadsheet as a backup. */
+function backupSpreadsheetNow() {
+  runMenuAction_('ایجاد نسخه پشتیبان', function () {
+    const properties = PropertiesService.getScriptProperties();
+    const allowedEmail = String(properties.getProperty(PROPERTY_KEYS_.BACKUP_ADMIN_EMAIL) || '').trim().toLowerCase();
+    const activeEmail = activeGoogleEmail_();
+    if (!allowedEmail || !activeEmail || activeEmail !== allowedEmail) {
+      throw new Error('این نسخهٔ پشتیبان فقط برای حساب Google ثبت‌شده هنگام راه‌اندازی مجاز است. اگر property خالی است، مدیر مورداعتماد می‌تواند BACKUP_ADMIN_EMAIL را تنظیم کند؛ اگر Session ایمیل حساب جاری را نمی‌خواند، عملیات عمداً fail-closed می‌ماند.');
+    }
+    const spreadsheet = getSpreadsheet_();
+    const source = DriveApp.getFileById(spreadsheet.getId());
+    const timezone = Session.getScriptTimeZone() || 'Etc/UTC';
+    const stamp = Utilities.formatDate(new Date(), timezone, 'yyyyMMdd_HHmmss');
+    const copy = source.makeCopy(source.getName() + ' backup ' + stamp);
+    logActivity_(getOwnerId_() || 'sheet_admin', 'maintenance', 'backup', copy.getId(), 'ok', { source_id: spreadsheet.getId() });
+    uiAlert_('پشتیبان آماده شد', '✅ یک نسخه از Sheet ساخته شد:\n' + copy.getName() + '\n' + copy.getUrl() + '\n\nدسترسی‌های Drive فایل را بررسی کنید؛ این نسخه شامل داده‌های کاربران است.');
   });
 }
 
@@ -343,44 +429,22 @@ function doPost(e) {
   }
 }
 
-/** Generic smoke-test handler. Replace/extend this when the bot's features are defined. */
+/** Main router for private chats, channel updates, and supported inline callbacks. */
 function handleUpdate_(update) {
-  const message = update.message || update.channel_post;
-  if (message && message.chat && message.text) {
-    const text = String(message.text).trim();
-    const command = text.split(/\s+/)[0].split('@')[0].toLowerCase();
-    if (command === '/start') {
-      telegramRequest_('sendMessage', {
-        chat_id: message.chat.id,
-        text: 'سلام! ✅ اتصال ربات برقرار است.\nامکانات اختصاصی بات هنوز پیکربندی نشده‌اند.'
-      });
-    } else if (command === '/help') {
-      telegramRequest_('sendMessage', {
-        chat_id: message.chat.id,
-        text: 'این یک اسکلت اولیهٔ بات است. برای اضافه‌کردن امکانات، بخش handleUpdate_ در Code.gs را تکمیل کنید.'
-      });
-    }
-  }
-
-  if (update.callback_query && update.callback_query.id) {
-    telegramRequest_('answerCallbackQuery', {
-      callback_query_id: update.callback_query.id,
-      text: 'این بات هنوز منوی اختصاصی ندارد.'
-    });
-  }
+  handlePlatformUpdate_(update);
 }
 
-/** Background job hooks; fill these in with the bot-specific queue logic. */
+/** Scheduled workers process bounded batches so a large queue does not time out. */
 function publishQueueJob() {
-  // TODO: app-specific scheduled publishing logic.
+  runPublishQueue_();
 }
 
 function broadcastJob() {
-  // TODO: app-specific send/forward queue logic.
+  runBroadcastQueue_();
 }
 
 function notifWorkerJob() {
-  // TODO: app-specific notification logic.
+  runNotificationWorker_();
 }
 
 /** Generic maintenance: prune old error logs. */
@@ -420,7 +484,20 @@ function ensureSchemas_(spreadsheet) {
     if (sheet.getLastRow() === 0) {
       sheet.getRange(1, 1, 1, schema.headers.length).setValues([schema.headers]);
     } else if (!schemaHeadersMatch_(sheet, schema.headers)) {
-      throw new Error('سرستون‌های تب ' + schema.name + ' با ساختار مورد انتظار متفاوت است؛ داده‌ها عمداً بازنویسی نشدند.');
+      const existingCount = Math.max(0, sheet.getLastColumn());
+      const existingHeaders = existingCount
+        ? sheet.getRange(1, 1, 1, existingCount).getDisplayValues()[0].map(function (value) { return String(value).trim(); })
+        : [];
+      const isSafeAppend = existingCount <= schema.headers.length && existingHeaders.every(function (header, index) {
+        return header === schema.headers[index];
+      });
+      if (!isSafeAppend) {
+        throw new Error('سرستون‌های تب ' + schema.name + ' با ساختار مورد انتظار متفاوت است؛ داده‌ها عمداً بازنویسی نشدند.');
+      }
+      if (existingCount < schema.headers.length) {
+        sheet.getRange(1, existingCount + 1, 1, schema.headers.length - existingCount)
+          .setValues([schema.headers.slice(existingCount)]);
+      }
     }
 
     sheet.setFrozenRows(1);
@@ -457,12 +534,12 @@ function upsertSetting_(spreadsheet, key, value) {
     const keys = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
     for (let index = 0; index < keys.length; index += 1) {
       if (String(keys[index][0]) === key) {
-        sheet.getRange(index + 2, 2, 1, 2).setValues([[value, new Date()]]);
+        sheet.getRange(index + 2, 2, 1, 2).setValues([[safeSheetValue_(value), new Date()]]);
         return;
       }
     }
   }
-  sheet.appendRow([key, value, new Date()]);
+  sheet.appendRow([key, safeSheetValue_(value), new Date()]);
 }
 
 function getSetting_(key) {
@@ -478,7 +555,18 @@ function getSetting_(key) {
 }
 
 function getOwnerId_() {
-  return PropertiesService.getScriptProperties().getProperty(PROPERTY_KEYS_.OWNER_ID) || getSetting_('OWNER_ID');
+  // Authorization trusts only Script Properties; the editable Settings sheet is informational.
+  return PropertiesService.getScriptProperties().getProperty(PROPERTY_KEYS_.OWNER_ID) || '';
+}
+
+function activeGoogleEmail_() {
+  try {
+    const active = Session.getActiveUser().getEmail();
+    const effective = Session.getEffectiveUser().getEmail();
+    return String(active || effective || '').trim().toLowerCase();
+  } catch (ignored) {
+    return '';
+  }
 }
 
 /** Use this helper for authorization checks in future bot-specific handlers. */
