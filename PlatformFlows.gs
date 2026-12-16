@@ -119,6 +119,7 @@ function saveNewRemixer_(chatId, ownerId, data) {
   saveRecord_('Remixers', remixer);
   logActivity_(ownerId, 'remixer', previous ? 'update' : 'create', telegramId, 'ok', { permissions: remixer.permissions_json });
   clearSession_(ownerId);
+  notifyUserPanelChanged_(telegramId, '✅ پنل ریمیکسر شما فعال شد. دسترسی‌های این حساب: ' + (remixerPermissions_(remixer).join(', ') || 'بدون مجوز مدیریتی'));
   sendPlatformText_(chatId, '✅ ریمیکسر ' + remixer.display_name + ' فعال شد. دسترسی‌ها: ' + remixerPermissions_(remixer).join(', '), ownerKeyboard_());
 }
 
@@ -144,6 +145,7 @@ function handlePermissionEditInput_(message, session) {
       saveRecord_('Remixers', remixer);
       logActivity_(ownerId, 'permissions', 'change', data.telegram_id, 'ok', { permissions: data.permissions });
       clearSession_(ownerId);
+      notifyUserPanelChanged_(data.telegram_id, '✅ دسترسی‌های پنل ریمیکسر شما به‌روزرسانی شد.');
       return sendPlatformText_(chatId, '✅ دسترسی‌ها ذخیره شدند.', ownerKeyboard_());
     }
     const code = permissionCodeFromButton_(text);
@@ -192,6 +194,7 @@ function handleDisableRemixerInput_(message, session) {
     saveRecord_('Remixers', remixer);
     logActivity_(ownerId, 'remixer', 'deactivate', data.telegram_id, 'ok', {});
     clearSession_(ownerId);
+    notifyUserPanelChanged_(data.telegram_id, 'دسترسی پنل ریمیکسر شما غیرفعال شد؛ پنل کاربران همچنان در دسترس است.');
     return sendPlatformText_(message.chat.id, 'دسترسی ریمیکسر غیرفعال شد؛ کانال‌ها و سوابق محتوا حفظ شدند.', ownerKeyboard_());
   }
 }

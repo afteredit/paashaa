@@ -231,21 +231,54 @@ function showMainMenu_(chatId, userId, welcome, extraText) {
   const greeting = welcome
     ? (configured ? String(configured).split('{{name}}').join(firstName) : 'سلام' + (firstName ? ' ' + firstName : '') + '؛ به REMIX DISTRIBUTION PLATFORM خوش آمدی.')
     : 'منوی اصلی';
-  sendPlatformText_(chatId, (extraText ? extraText + '\n' : '') + greeting, mainKeyboard_(userId));
+  const panelNames = {
+    owner: 'پنل سازندهٔ اصلی',
+    remixer: 'پنل ریمیکسر',
+    user: 'پنل کاربران'
+  };
+  const message = [extraText, greeting, 'پنل فعال شما: ' + panelNames[resolveUserPanel_(userId)]]
+    .filter(function (part) { return Boolean(part); })
+    .join('\n');
+  sendPlatformText_(chatId, message, mainKeyboard_(userId));
+}
+
+/** Resolve the default panel from trusted platform roles, not a user-selected role. */
+function resolveUserPanel_(userId) {
+  if (isOwner_(userId)) return 'owner';
+  return remixerIsActive_(getRemixer_(userId)) ? 'remixer' : 'user';
 }
 
 function mainKeyboard_(userId) {
-  const rows = [];
-  if (isOwner_(userId)) rows.push(['🛠 پنل سازنده']);
-  if (isOwner_(userId) || remixerIsActive_(getRemixer_(userId))) rows.push(['🎛 پنل ریمیکسر']);
-  rows.push(['👤 پنل کاربری']);
-  const session = getCurrentSession_(userId);
-  if (session) rows.push(['▶️ ادامهٔ عملیات', '❌ لغو عملیات']);
-  return replyKeyboard_(rows);
+  const panel = resolveUserPanel_(userId);
+  if (panel === 'owner') return ownerKeyboard_();
+  if (panel === 'remixer') return remixerKeyboard_(userId);
+  return userKeyboard_(userId);
+}
+
+/** Refresh an existing user's persistent Reply Keyboard when the owner changes their role. */
+function notifyUserPanelChanged_(userId, notice) {
+  const id = String(userId || '');
+  if (!id) return false;
+  const user = getRecord_('Users', id);
+  if (!user || String(user.status) !== 'active') return false;
+  try {
+    sendPlatformText_(Number(id), notice || 'پنل شما به‌روزرسانی شد.', mainKeyboard_(id));
+    return true;
+  } catch (error) {
+    logError_('notifyUserPanelChanged_', error, '');
+    return false;
+  }
 }
 
 function userKeyboard_(userId) {
   const rows = USER_MENU_ROWS_.map(function (row) { return row.slice(); });
+  const panel = resolveUserPanel_(userId);
+  const navigationRow = rows.length - 1;
+  if (panel === 'owner') {
+    rows.splice(navigationRow, 0, ['🛠 پنل سازنده', '🎛 پنل ریمیکسر']);
+  } else if (panel === 'remixer') {
+    rows.splice(navigationRow, 0, ['🎛 پنل ریمیکسر']);
+  }
   if (userId && getCurrentSession_(userId)) rows.push(['▶️ ادامهٔ عملیات', '❌ لغو عملیات']);
   return replyKeyboard_(rows);
 }
@@ -262,6 +295,7 @@ function remixerKeyboard_(userId) {
   if (hasPermission_(userId, 'P8')) rows.push(['🛡 مدیریت عضویت اجباری']);
   if (hasPermission_(userId, 'P9')) rows.push(['🎚 مدیریت دمو']);
   if (hasPermission_(userId, 'P10') || hasPermission_(userId, 'P11')) rows.push(['⚙️ تنظیمات کانال']);
+  if (isOwner_(userId)) rows.push(['🛠 پنل سازنده']);
   rows.push(['👤 پنل کاربری', '🏠 منوی اصلی']);
   if (getCurrentSession_(userId)) rows.push(['▶️ ادامهٔ عملیات', '❌ لغو عملیات']);
   return replyKeyboard_(rows);
@@ -269,6 +303,7 @@ function remixerKeyboard_(userId) {
 
 function ownerKeyboard_() {
   const rows = OWNER_MENU_ROWS_.map(function (row) { return row.slice(); });
+  rows.splice(rows.length - 1, 1, ['🎛 پنل ریمیکسر', '👤 پنل کاربری'], ['🏠 منوی اصلی']);
   const ownerId = getOwnerId_();
   if (ownerId && getCurrentSession_(ownerId)) rows.push(['▶️ ادامهٔ عملیات', '❌ لغو عملیات']);
   return replyKeyboard_(rows);
