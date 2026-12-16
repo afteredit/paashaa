@@ -70,14 +70,13 @@ function handleBroadcastInput_(message, session) {
 
 function broadcastMessageTo_(job, chatId, forwardMarkup) {
   if (job.kind === 'forward') {
-    if (!forwardMarkup) throw new Error('صف بازنشر ریمیکس نامعتبر است.');
     const copy = function (messageId, markup) {
       const payload = {
         chat_id: chatId,
         from_chat_id: job.channel_id,
         message_id: Number(messageId)
       };
-      if (markup) payload.reply_markup = markup;
+      if (markup && Array.isArray(markup.inline_keyboard) && markup.inline_keyboard.length) payload.reply_markup = markup;
       return telegramRequest_('copyMessage', payload);
     };
     const demoId = String(job.demo_message_id || '');

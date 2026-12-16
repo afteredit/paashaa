@@ -148,6 +148,7 @@ function remixManagementMenu_(chatId, userId) {
   if (!isOwner_(userId) && !hasPermission_(userId, 'P1')) return showAccessDenied_(chatId);
   sendPlatformText_(chatId, '🎵 مدیریت ریمیکس‌ها', replyKeyboard_([
     ['➕ آپلود ریمیکس جدید', '📋 ریمیکس‌های من'],
+    ['📥 واردکردن با فوروارد'],
     ['🗑 حذف ریمیکس'],
     ['📅 زمان‌بندی انتشار'],
     ['🏠 منوی اصلی']

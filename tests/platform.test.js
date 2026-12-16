@@ -101,7 +101,7 @@ test('schema changes stay trailing so setup can migrate existing Sheets without 
     Artists: 'updated_at',
     BroadcastQueue: 'demo_message_id',
     PublishQueue: 'created_by',
-    Remixes: 'demo_media_type',
+    Remixes: 'audio_post_mode',
     SupportTickets: 'owner_id',
     VIPPlans: 'owner_id',
     VIPSubscriptions: 'owner_id',
@@ -544,11 +544,293 @@ test('advertising and inline URLs remain HTTPS and carry a bot-tracked ad deep l
     ad_id: 'ad1', status: 'active', starts_at: new Date(Date.now() - 1000),
     ends_at: '', target_url: 'https://example.test/campaign', button_text: 'Sponsor'
   }];
-  const rows = evaluate(context, "remixInlineKeyboard_({remix_id:'r1', ad_id:'ad1'}, 'ExampleBot')");
+  const rows = evaluate(context, "remixInlineKeyboard_({remix_id:'r1', audio_file_id:'audio1', ad_id:'ad1'}, 'ExampleBot')");
   const json = JSON.stringify(rows);
   assert.match(json, /start=dl_r1/);
   assert.match(json, /start=ad_ad1/);
   assert.doesNotMatch(json, /https:\/\/example\.test\/campaign/);
+});
+
+test('forwarded channel captions are parsed into safe remix fields, tags, links, and media metadata', () => {
+  const context = createBotContext();
+  const caption = [
+    'NEW REMIX RELEASE',
+    'Song & Remix – Remix',
+    '',
+    'Artist:',
+    'Nova Ray — #Nova_Ray',
+    'Sahar & Co. — #Sahar_Co',
+    '',
+    'Remixer: DJ & X',
+    'Mixed during a rooftop session.',
+    'Details: A bright story',
+    'Across two lines.',
+    '#House #DeepHouse',
+    'Links: Spotify'
+  ].join('\n');
+  context.forwardedMessage = {
+    message_id: 800,
+    forward_origin: {
+      type: 'channel', message_id: 35,
+      chat: { id: -100100, title: 'Original Mixes', username: 'original_mixes' }
+    },
+    caption,
+    caption_entities: [{
+      type: 'text_link', offset: caption.indexOf('Spotify'), length: 'Spotify'.length,
+      url: 'https://open.spotify.com/track/123'
+    }],
+    audio: {
+      file_id: 'audio-file', file_name: 'song.mp3', title: 'Metadata Song',
+      performer: 'Metadata Artist', duration: 180
+    }
+  };
+
+  const origin = evaluate(context, 'forwardedChannelOrigin_(forwardedMessage)');
+  assert.equal(origin.chat_id, '-100100');
+  assert.equal(origin.title, 'Original Mixes');
+  const parsed = evaluate(context, 'parseForwardedRemixMessage_(forwardedMessage, forwardedChannelOrigin_(forwardedMessage))');
+  assert.equal(parsed.title, 'Song & Remix');
+  assert.deepEqual(Array.from(parsed.artist, String), ['Nova Ray', 'Sahar & Co.']);
+  assert.equal(parsed.remixer_name, 'DJ & X');
+  assert.equal(parsed.description, 'Mixed during a rooftop session.\nA bright story\nAcross two lines.');
+  assert.equal(parsed.hashtags, '#House #DeepHouse');
+  assert.equal(parsed.audio_file_id, 'audio-file');
+  assert.equal(parsed.audio_media_type, 'audio');
+  assert.equal(parsed.audio_post_mode, 'channel_post');
+  assert.equal(parsed.publish_audio_as_post, true);
+  const links = JSON.parse(evaluate(context, 'JSON.stringify(' + 'parseForwardedRemixMessage_(forwardedMessage, forwardedChannelOrigin_(forwardedMessage)).additional_links' + ')'));
+  assert.deepEqual(links.map((link) => link.label), ['Spotify', 'Source post']);
+  assert.equal(links[0].url, 'https://open.spotify.com/track/123');
+  assert.equal(links[1].url, 'https://t.me/original_mixes/35');
+
+  context.documentMessage = {
+    message_id: 801,
+    forward_origin: { type: 'channel', message_id: 36, chat: { id: -100100, title: 'Original Mixes' } },
+    document: { file_id: 'document-audio', file_name: 'document-track.mp3', mime_type: 'audio/mpeg', duration: 95 }
+  };
+  const documentParsed = evaluate(context, 'parseForwardedRemixMessage_(documentMessage, forwardedChannelOrigin_(documentMessage))');
+  assert.equal(documentParsed.title, 'document-track');
+  assert.equal(documentParsed.audio_file_id, 'document-audio');
+  assert.equal(documentParsed.audio_media_type, 'document');
+  assert.equal(documentParsed.audio_post_mode, 'channel_post');
+});
+
+test('forward import is an additional P1 management action and preserves the manual upload path', () => {
+  const denied = createBotContext();
+  denied.__remixers['42'] = {
+    telegram_id: '42', status: 'active', expires_at: '2099-01-01T00:00:00Z', permissions_json: '[]'
+  };
+  assert.equal(evaluate(denied, "startRemixForwardImport_(42, '42')"), 'DENIED');
+  assert.equal(denied.__records.Sessions, undefined);
+
+  const context = createBotContext();
+  context.__records.Channels = [{
+    channel_id: '-1009001', owner_id: '9001', display_name: 'Main Channel', status: 'active', settings_json: '{}'
+  }];
+  const managementButtons = keyboardTexts(evaluate(context, "remixManagementKeyboard_('9001')"));
+  assert.ok(managementButtons.includes('➕ آپلود ریمیکس جدید'));
+  assert.ok(managementButtons.includes('📥 واردکردن با فوروارد'));
+  evaluate(context, "handleMenuAction_({ chat: { id: 9001 } }, '9001', '📥 واردکردن با فوروارد')");
+  const importSession = evaluate(context, "getCurrentSession_('9001')");
+  assert.equal(importSession.state, 'import_remix');
+  assert.equal(importSession.step, 'forward_message');
+  assert.match(context.__sent.at(-1).text, /یک پیام ریمیکس را از کانال فوروارد کنید/);
+
+  const multi = createBotContext();
+  multi.__records.Channels = [
+    { channel_id: '-1009001', owner_id: '9001', display_name: 'Main Channel', status: 'active', settings_json: '{}' },
+    { channel_id: '-1009002', owner_id: '9001', display_name: 'Second Channel', status: 'active', settings_json: '{}' }
+  ];
+  evaluate(multi, "startRemixForwardImport_(9001, '9001')");
+  const channelSession = evaluate(multi, "getCurrentSession_('9001')");
+  assert.equal(channelSession.step, 'channel');
+  const choices = Array.from(channelSession.data.channel_choices, (item) => ({ id: String(item.id), label: String(item.label) }));
+  evaluate(multi, `handleRemixForwardImport_(
+    { from: { id: 9001 }, chat: { id: 9001 }, text: ${JSON.stringify(choices[1].label)} },
+    getCurrentSession_('9001')
+  )`);
+  const selectedSession = evaluate(multi, "getCurrentSession_('9001')");
+  assert.equal(selectedSession.step, 'forward_message');
+  assert.equal(selectedSession.data.channel_id, '-1009002');
+
+  const manual = createBotContext();
+  manual.__records.Channels = context.__records.Channels;
+  evaluate(manual, "startRemixUpload_(9001, '9001')");
+  const uploadSession = evaluate(manual, "getCurrentSession_('9001')");
+  assert.equal(uploadSession.state, 'upload_remix');
+  assert.equal(uploadSession.step, 'title');
+});
+
+test('a forwarded channel remix is tenant-scoped and saved as a draft pending the user choice', () => {
+  const context = createBotContext();
+  context.__remixers['42'] = {
+    telegram_id: '42', status: 'active', expires_at: '2099-01-01T00:00:00Z',
+    permissions_json: '["P1"]', channel_ids_json: '["-1004200"]'
+  };
+  context.__records.Channels = [{
+    channel_id: '-1004200', owner_id: '9001', display_name: 'Shared Channel', status: 'active', settings_json: '{}'
+  }];
+  context.importMessage = {
+    from: { id: 42 }, chat: { id: 42 }, message_id: 900,
+    forward_origin: {
+      type: 'channel', message_id: 25,
+      chat: { id: -10077, title: 'Source Channel', username: 'source_channel' }
+    },
+    caption: ['Imported Title – Remix', 'Artist:', 'Nova Ray — #Nova_Ray', 'Details: Story text'].join('\n'),
+    audio: { file_id: 'forwarded-full-audio', file_name: 'imported.mp3', duration: 165 }
+  };
+
+  evaluate(context, "handleRemixForwardImport_(importMessage, { state: 'import_remix', step: 'forward_message', data: { channel_id: '-1004200' } })");
+  const remix = context.__records.Remixes[0];
+  assert.equal(remix.status, 'draft');
+  assert.equal(remix.owner_id, '42');
+  assert.equal(remix.channel_id, '-1004200');
+  assert.equal(remix.title, 'Imported Title');
+  assert.equal(remix.artist, 'Nova Ray');
+  assert.equal(remix.description, 'Story text');
+  assert.equal(remix.audio_file_id, 'forwarded-full-audio');
+  assert.equal(remix.audio_post_mode, 'channel_post');
+  assert.equal(remix.published_at, '');
+  assert.equal(remix.channel_message_id, '');
+  assert.equal(JSON.parse(remix.additional_links_json)[0].url, 'https://t.me/source_channel/25');
+  const session = evaluate(context, "getCurrentSession_('42')");
+  assert.equal(session.state, 'import_remix');
+  assert.equal(session.step, 'choice');
+  assert.equal(session.data.remix_id, remix.remix_id);
+  const buttons = keyboardTexts(context.__sent.at(-1).keyboard);
+  assert.ok(buttons.includes('💾 فقط ثبت در فهرست'));
+  assert.ok(buttons.includes('📢 انتشار در کانال'));
+  assert.match(context.__sent.at(-1).text, /به‌صورت پیش‌نویس ثبت شد/);
+  assert.match(context.__sent.at(-1).text, /📝 Story: Story text/);
+});
+
+test('forward import rejects non-channel forwards and inaccessible destination channels', () => {
+  const context = createBotContext();
+  context.__remixers['42'] = {
+    telegram_id: '42', status: 'active', expires_at: '2099-01-01T00:00:00Z',
+    permissions_json: '["P1"]', channel_ids_json: '[]'
+  };
+  context.__records.Channels = [{
+    channel_id: '-1009001', owner_id: '9001', display_name: 'Other Tenant Channel', status: 'active', settings_json: '{}'
+  }];
+  context.nonChannelForward = {
+    from: { id: 42 }, chat: { id: 42 }, message_id: 1,
+    forward_origin: { type: 'hidden_user', sender_user: { id: 12 } }, text: 'A remix'
+  };
+  evaluate(context, "handleRemixForwardImport_(nonChannelForward, { step: 'forward_message', data: { channel_id: '-1009001' } })");
+  assert.equal(context.__records.Remixes, undefined);
+  assert.match(context.__sent.at(-1).text, /فورواردشده از کانال نیست/);
+
+  context.channelForward = {
+    from: { id: 42 }, chat: { id: 42 }, message_id: 2,
+    forward_origin: { type: 'channel', message_id: 18, chat: { id: -10077, title: 'Source' } }, text: 'A remix'
+  };
+  assert.equal(evaluate(context, "handleRemixForwardImport_(channelForward, { step: 'forward_message', data: { channel_id: '-1009001' } })"), 'DENIED');
+  assert.equal(context.__records.Remixes, undefined);
+});
+
+test('import draft choice supports save-only and immediate publish without bypassing tenant ownership', () => {
+  const saveContext = createBotContext();
+  saveContext.__remixers['42'] = {
+    telegram_id: '42', status: 'active', expires_at: '2099-01-01T00:00:00Z', permissions_json: '["P1"]'
+  };
+  saveContext.__records.Remixes = [{ remix_id: 'r42', owner_id: '42', status: 'draft', title: 'Saved Track' }];
+  evaluate(saveContext, `handleRemixForwardImport_(
+    { from: { id: 42 }, chat: { id: 42 }, text: '💾 فقط ثبت در فهرست' },
+    { state: 'import_remix', step: 'choice', data: { remix_id: 'r42', publish_audio_as_post: false } }
+  )`);
+  assert.equal(saveContext.__records.Remixes[0].status, 'draft');
+  assert.match(saveContext.__sent.at(-1).text, /به‌صورت پیش‌نویس ذخیره شد/);
+
+  const publishContext = createBotContext();
+  publishContext.__remixers['42'] = {
+    telegram_id: '42', status: 'active', expires_at: '2099-01-01T00:00:00Z', permissions_json: '["P1"]'
+  };
+  publishContext.__records.Remixes = [{ remix_id: 'r42', owner_id: '42', status: 'draft', title: 'Imported Track' }];
+  evaluate(publishContext, `publishRemix_ = function (chatId, actorId, remixId, options) {
+    __publishCall = { chatId: chatId, actorId: actorId, remixId: remixId, options: options };
+    return 'PUBLISHED';
+  }`);
+  const result = evaluate(publishContext, `handleRemixForwardImport_(
+    { from: { id: 42 }, chat: { id: 42 }, text: '📢 انتشار در کانال' },
+    { state: 'import_remix', step: 'choice', data: { remix_id: 'r42', publish_audio_as_post: true } }
+  )`);
+  assert.equal(result, 'PUBLISHED');
+  assert.equal(publishContext.__publishCall.actorId, '42');
+  assert.equal(publishContext.__publishCall.remixId, 'r42');
+  assert.equal(publishContext.__publishCall.options.importedAudioAsPost, true);
+});
+
+test('a P1 remixer cannot publish another tenant’s imported draft', () => {
+  const context = createBotContext();
+  context.__remixers['42'] = {
+    telegram_id: '42', status: 'active', expires_at: '2099-01-01T00:00:00Z', permissions_json: '["P1"]'
+  };
+  context.__records.Remixes = [{ remix_id: 'r43', owner_id: '43', status: 'draft', title: 'Other Tenant Track' }];
+  context.publishAttempts = 0;
+  evaluate(context, "publishRemix_ = function () { publishAttempts += 1; }");
+  evaluate(context, `handleRemixForwardImport_(
+    { from: { id: 42 }, chat: { id: 42 }, text: '📢 انتشار در کانال' },
+    { state: 'import_remix', step: 'choice', data: { remix_id: 'r43', publish_audio_as_post: true } }
+  )`);
+  assert.equal(context.publishAttempts, 0);
+  assert.match(context.__sent.at(-1).text, /پیش‌نویس پیدا نشد/);
+});
+
+test('imported Audio and Document posts publish their forwarded media and retain download links', () => {
+  ['audio', 'document'].forEach((mediaType, index) => {
+    const context = createBotContext();
+    context.__records.Channels = [{
+      channel_id: '-1009001', owner_id: '9001', display_name: 'Main Channel', status: 'active', settings_json: '{}'
+    }];
+    context.__records.Remixes = [{
+      remix_id: 'import-' + mediaType, owner_id: '9001', channel_id: '-1009001', status: 'draft',
+      title: 'Imported Track', artist: 'Nova Ray', remixer_name: 'DJ', description: 'Story', hashtags: '#House',
+      additional_links_json: '[]', cover_file_id: '', video_file_id: '',
+      audio_file_id: 'forwarded-' + mediaType, audio_media_type: mediaType, audio_post_mode: 'channel_post',
+      demo_file_id: '', demo_media_type: '', ad_id: '', access_level: 'free',
+      channel_message_id: '', demo_message_id: '', downloads_total: 0
+    }];
+    context.checkBotChannelAdmin_ = function () { return true; };
+    context.telegramCalls = [];
+    context.telegramRequest_ = function (method, payload) {
+      context.telegramCalls.push({ method: method, payload: payload });
+      if (method === 'getMe') return { username: 'ExampleBot' };
+      return { message_id: 300 + index };
+    };
+    context.enqueueForwardJob_ = function () {};
+
+    evaluate(context, "publishRemix_(9001, '9001', 'import-" + mediaType + "')");
+    const method = mediaType === 'document' ? 'sendDocument' : 'sendAudio';
+    const call = context.telegramCalls.find((item) => item.method === method);
+    assert.ok(call, method + ' should publish the forwarded source media');
+    assert.equal(call.payload[mediaType], 'forwarded-' + mediaType);
+    assert.ok(JSON.stringify(call.payload.reply_markup).includes('start=dl_import-' + mediaType));
+    const stored = context.__records.Remixes[0];
+    assert.equal(stored.status, 'published');
+    assert.equal(stored.published_media_type, mediaType);
+
+    context.telegramCalls.length = 0;
+    evaluate(context, "deliverRemix_(100, '100', 'import-" + mediaType + "', 'test')");
+    const delivery = context.telegramCalls.find((item) => item.method === method);
+    assert.ok(delivery, method + ' should also deliver the imported source file');
+    assert.equal(delivery.payload[mediaType], 'forwarded-' + mediaType);
+  });
+});
+
+test('remix posts without a full audio file do not expose a broken download button', () => {
+  const context = createBotContext();
+  assert.equal(JSON.stringify(evaluate(context, "remixInlineKeyboard_({remix_id:'text-only'}, 'ExampleBot')")), '[]');
+  context.__telegramCalls = [];
+  context.telegramRequest_ = function (method, payload) {
+    context.__telegramCalls.push({ method: method, payload: payload });
+    return { message_id: 101 };
+  };
+  evaluate(context, `broadcastMessageTo_(
+    { kind: 'forward', channel_id: '-10042', message_id: '100', demo_message_id: '' },
+    200, { inline_keyboard: [] }
+  )`);
+  assert.equal(context.__telegramCalls[0].payload.reply_markup, undefined);
 });
 
 test('post captions render the release layout, artist hashtags, safe links, and channel ID in HTML', () => {

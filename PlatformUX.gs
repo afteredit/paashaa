@@ -195,6 +195,7 @@ function handleMenuAction_(message, userId, text) {
   if (text === '📢 کانال‌های ما') return showPublicChannels_(chatId, userId);
 
   if (text === '➕ آپلود ریمیکس جدید') return startRemixUpload_(chatId, userId);
+  if (text === '📥 واردکردن با فوروارد') return startRemixForwardImport_(chatId, userId);
   if (text === '🗑 حذف ریمیکس') return startDeleteRemix_(chatId, userId);
   if (text === '📅 زمان‌بندی انتشار') return startScheduleRemix_(chatId, userId);
   if (text === '🎚 مدیریت دمو') return demoManagementMenu_(chatId, userId);
@@ -389,6 +390,13 @@ function sessionKeyboard_(session) {
     }).filter(function (row) { return row.length; });
     return withNavigation(rows);
   }
+  if (state === 'import_remix' && step === 'channel') {
+    return withNavigation(choices(data.channel_choices));
+  }
+  if (state === 'import_remix' && step === 'choice') {
+    return withNavigation([['💾 فقط ثبت در فهرست'], ['📢 انتشار در کانال']]);
+  }
+  if (state === 'import_remix' && step === 'forward_message') return withNavigation(rows);
   if (state === 'delete_remix' && step === 'select') {
     rows = (data.remix_labels || []).map(function (label) { return [String(label)]; });
     const navigation = [];
@@ -411,9 +419,12 @@ function sessionKeyboard_(session) {
     rows.push(['🔎 جست‌وجوی متنی']);
     return withNavigation(rows);
   }
-  if (state === 'remix_detail') return withNavigation([
-    ['⬇️ دریافت موزیک', '⭐ افزودن به علاقه‌مندی‌ها']
-  ]);
+  if (state === 'remix_detail') {
+    const remix = getRecord_('Remixes', String(data.remix_id || ''));
+    return withNavigation(remix && remix.audio_file_id
+      ? [['⬇️ دریافت موزیک', '⭐ افزودن به علاقه‌مندی‌ها']]
+      : [['⭐ افزودن به علاقه‌مندی‌ها']]);
+  }
   if (state === 'upload_remix') {
     if (step === 'channel') rows = choices(data.channel_choices);
     else if (step === 'artist') return artistSelectionKeyboard_(data);
@@ -489,6 +500,9 @@ function sessionPrompt_(session) {
     'upload_remix:confirm': 'پیش‌نمایش را تأیید، ویرایش یا لغو کنید.',
     'schedule_remix:remix_id': 'شناسهٔ پیش‌نویس را وارد کنید.',
     'delete_remix:select': 'ریمیکسی را که می‌خواهید حذف کنید از فهرست انتخاب کنید.',
+    'import_remix:channel': 'کانال مقصد را برای ریمیکس فورواردشده انتخاب کنید.',
+    'import_remix:forward_message': 'یک پست ریمیکس را از کانال فوروارد کنید.',
+    'import_remix:choice': 'پیش‌نویس را فقط ذخیره کنید یا همین حالا در کانال منتشر کنید.',
     'delete_remix:confirm': 'حذف ریمیکس انتخاب‌شده را تأیید یا لغو کنید.',
     'schedule_remix:time': 'زمان آینده را با قالب YYYY-MM-DD HH:MM وارد کنید.',
     'owner_add_remixer:telegram_id': 'آیدی عددی تلگرام ریمیکسر را وارد کنید.',

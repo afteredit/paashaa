@@ -397,6 +397,8 @@ function handleUploadSession_(message, session) {
     data.audio_file_id = audio.file_id;
     data.audio_file_name = audio.file_name || audio.title || '';
     data.audio_duration = audio.duration || '';
+    data.audio_media_type = message.audio ? 'audio' : 'document';
+    data.audio_post_mode = '';
     if (!isOwner_(userId) && !hasPermission_(userId, 'P9')) {
       data.demo_mode = 'none';
       return advanceUpload_(chatId, userId, 'ad_id', data, 'شناسهٔ تبلیغ فعال را وارد کنید یا رد کنید.');
@@ -517,6 +519,8 @@ function saveRemixDraft_(userId, data) {
     audio_file_id: data.audio_file_id || '',
     audio_file_name: data.audio_file_name || '',
     audio_duration: data.audio_duration || '',
+    audio_media_type: data.audio_file_id ? (data.audio_media_type === 'document' ? 'document' : 'audio') : '',
+    audio_post_mode: data.audio_file_id && data.audio_post_mode === 'channel_post' ? 'channel_post' : '',
     demo_file_id: data.demo_file_id || '',
     demo_mode: data.demo_mode || 'none',
     ad_id: data.ad_id || '',
@@ -669,10 +673,13 @@ function formatRemixCaption_(remix) {
 }
 
 function remixInlineKeyboard_(remix, botUsername) {
-  const rows = [[{
-    text: '⬇️ دریافت موزیک کامل',
-    url: 'https://t.me/' + botUsername + '?start=dl_' + encodeURIComponent(String(remix.remix_id))
-  }]];
+  const rows = [];
+  if (remix && remix.audio_file_id) {
+    rows.push([{
+      text: '⬇️ دریافت موزیک کامل',
+      url: 'https://t.me/' + botUsername + '?start=dl_' + encodeURIComponent(String(remix.remix_id))
+    }]);
+  }
   const ad = remix.ad_id ? getRecord_('Ads', String(remix.ad_id)) : null;
   if (adIsActive_(ad) && ad.target_url && /^https:\/\//i.test(String(ad.target_url))) {
     rows.push([{
@@ -689,7 +696,8 @@ function truncateText_(text, limit) {
   return value.slice(0, Math.max(0, limit - 1)) + '…';
 }
 
-function publishRemix_(chatId, actorId, remixId) {
+function publishRemix_(chatId, actorId, remixId, options) {
+  const publishOptions = options || {};
   const remix = getRecord_('Remixes', String(remixId));
   if (!remix || remix.status === 'deleted') return sendPlatformText_(chatId, 'ریمیکس پیدا نشد.');
   if (!isOwner_(actorId) && (String(remix.owner_id) !== String(actorId) || !hasPermission_(actorId, 'P1'))) return showAccessDenied_(chatId);
@@ -702,7 +710,8 @@ function publishRemix_(chatId, actorId, remixId) {
     checkBotChannelAdmin_(channel.channel_id);
     const bot = telegramRequest_('getMe', {});
     if (!bot.username) throw new Error('برای ساخت لینک دانلود، ربات باید username داشته باشد.');
-    const markup = { inline_keyboard: remixInlineKeyboard_(remix, bot.username) };
+    const inlineButtons = remixInlineKeyboard_(remix, bot.username);
+    const markup = inlineButtons.length ? { inline_keyboard: inlineButtons } : null;
     const ad = remix.ad_id ? getRecord_('Ads', remix.ad_id) : null;
     const caption = formatRemixCaption_(remix);
     const hasCoverMedia = Boolean(remix.video_file_id || remix.cover_file_id);
@@ -724,9 +733,16 @@ function publishRemix_(chatId, actorId, remixId) {
       const voiceDemo = String(remix.demo_media_type || 'audio') === 'voice';
       const payload = { chat_id: channel.channel_id, caption: caption, parse_mode: 'HTML' };
       payload[voiceDemo ? 'voice' : 'audio'] = remix.demo_file_id;
-      payload.reply_markup = markup;
+      if (markup) payload.reply_markup = markup;
       posted = telegramRequest_(voiceDemo ? 'sendVoice' : 'sendAudio', payload);
       mediaType = voiceDemo ? 'voice' : 'audio';
+    } else if ((publishOptions.importedAudioAsPost || remix.audio_post_mode === 'channel_post') && remix.audio_file_id) {
+      const audioIsDocument = String(remix.audio_media_type || 'audio') === 'document';
+      const payload = { chat_id: channel.channel_id, caption: caption, parse_mode: 'HTML' };
+      payload[audioIsDocument ? 'document' : 'audio'] = remix.audio_file_id;
+      if (mainMarkup) payload.reply_markup = mainMarkup;
+      posted = telegramRequest_(audioIsDocument ? 'sendDocument' : 'sendAudio', payload);
+      mediaType = audioIsDocument ? 'document' : 'audio';
     } else {
       const payload = { chat_id: channel.channel_id, text: caption, parse_mode: 'HTML' };
       if (mainMarkup) payload.reply_markup = mainMarkup;
@@ -751,9 +767,9 @@ function publishRemix_(chatId, actorId, remixId) {
         const demoPayload = {
           chat_id: channel.channel_id,
           caption: '<b>🎧 DEMO</b> · ' + escapeHtml_(truncateText_(remix.title, 100)),
-          parse_mode: 'HTML',
-          reply_markup: markup
+          parse_mode: 'HTML'
         };
+        if (markup) demoPayload.reply_markup = markup;
         demoPayload[voiceDemo ? 'voice' : 'audio'] = remix.demo_file_id;
         const demo = telegramRequest_(voiceDemo ? 'sendVoice' : 'sendAudio', demoPayload);
         const demoMessageId = String(demo.message_id);
@@ -762,14 +778,16 @@ function publishRemix_(chatId, actorId, remixId) {
       } catch (demoError) {
         remix.demo_message_id = '';
         logError_('publish_demo', demoError, '');
-        try {
-          telegramRequest_('editMessageReplyMarkup', {
-            chat_id: channel.channel_id,
-            message_id: posted.message_id,
-            reply_markup: markup
-          });
-        } catch (fallbackError) {
-          logError_('publish_demo_markup_fallback', fallbackError, '');
+        if (markup) {
+          try {
+            telegramRequest_('editMessageReplyMarkup', {
+              chat_id: channel.channel_id,
+              message_id: posted.message_id,
+              reply_markup: markup
+            });
+          } catch (fallbackError) {
+            logError_('publish_demo_markup_fallback', fallbackError, '');
+          }
         }
       }
     }
@@ -797,11 +815,13 @@ function deliverRemix_(chatId, userId, remixId, source) {
   if (missing.length) return showMembershipPrompt_(chatId, userId, remix, missing);
 
   try {
-    telegramRequest_('sendAudio', {
+    const audioIsDocument = String(remix.audio_media_type || '') === 'document';
+    const payload = {
       chat_id: chatId,
-      audio: remix.audio_file_id,
       caption: '🎵 ' + remix.title + '\n🎤 ' + remix.artist + '\n🎚 ' + remix.remixer_name
-    });
+    };
+    payload[audioIsDocument ? 'document' : 'audio'] = remix.audio_file_id;
+    telegramRequest_(audioIsDocument ? 'sendDocument' : 'sendAudio', payload);
     appendRecord_('Downloads', {
       download_id: newId_(),
       user_id: String(userId),
@@ -813,7 +833,7 @@ function deliverRemix_(chatId, userId, remixId, source) {
     });
     remix.downloads_total = Number(remix.downloads_total || 0) + 1;
     saveRecord_('Remixes', remix);
-    logActivity_(userId, 'download', 'send_audio', remix.remix_id, 'ok', {});
+    logActivity_(userId, 'download', audioIsDocument ? 'send_document' : 'send_audio', remix.remix_id, 'ok', {});
   } catch (error) {
     logError_('deliverRemix_', error, '');
     sendPlatformText_(chatId, 'ارسال فایل ناموفق بود. لطفاً کمی بعد دوباره تلاش کنید.', userKeyboard_(userId));
@@ -1040,6 +1060,7 @@ function showFavorites_(chatId, userId) {
 function remixManagementKeyboard_(userId) {
   return replyKeyboard_([
     ['➕ آپلود ریمیکس جدید', '📋 ریمیکس‌های من'],
+    ['📥 واردکردن با فوروارد'],
     ['🗑 حذف ریمیکس'],
     ['🏠 منوی اصلی']
   ]);

@@ -9,6 +9,7 @@ function handleSessionInput_(message, session) {
       case 'upload_remix': return handleUploadSession_(message, session);
       case 'schedule_remix': return handleScheduleRemixInput_(message, session);
       case 'delete_remix': return handleDeleteRemixInput_(message, session);
+      case 'import_remix': return handleRemixForwardImport_(message, session);
       case 'owner_add_remixer': return handleOwnerAddRemixerInput_(message, session);
       case 'owner_edit_permissions': return handlePermissionEditInput_(message, session);
       case 'owner_disable_remixer': return handleDisableRemixerInput_(message, session);
