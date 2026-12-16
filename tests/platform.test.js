@@ -86,6 +86,12 @@ function evaluate(context, expression) {
   return vm.runInContext(expression, context);
 }
 
+function keyboardTexts(keyboard) {
+  return Array.from(keyboard.keyboard || []).flatMap((row) =>
+    Array.from(row).map((button) => String(button.text))
+  );
+}
+
 test('schema changes stay trailing so setup can migrate existing Sheets without reordering data', () => {
   const context = createBotContext();
   const schemas = Array.from(evaluate(context, 'SCHEMAS_'), (schema) => ({
@@ -132,6 +138,83 @@ test('owner is immutable authority; P1-P12 permissions stay independent and P12 
     permissions_json: JSON.stringify(['P12'])
   };
   assert.equal(evaluate(context, "hasPermission_('44', 'P1')"), false);
+});
+
+test('the main menu automatically opens the highest authorized panel and owner can switch to remixer mode', () => {
+  const context = createBotContext();
+  context.__remixers['42'] = {
+    telegram_id: '42', status: 'active', expires_at: '2099-01-01T00:00:00Z',
+    permissions_json: '["P1"]'
+  };
+  context.__remixers['43'] = {
+    telegram_id: '43', status: 'inactive', expires_at: '2099-01-01T00:00:00Z',
+    permissions_json: '["P12"]'
+  };
+
+  assert.equal(evaluate(context, "resolveUserPanel_('9001')"), 'owner');
+  assert.equal(evaluate(context, "resolveUserPanel_('42')"), 'remixer');
+  assert.equal(evaluate(context, "resolveUserPanel_('43')"), 'user');
+  assert.equal(evaluate(context, "resolveUserPanel_('100')"), 'user');
+
+  const ownerMenu = keyboardTexts(evaluate(context, "mainKeyboard_('9001')"));
+  assert.ok(ownerMenu.includes('📊 داشبورد مرکزی'));
+  assert.ok(ownerMenu.includes('🎛 پنل ریمیکسر'));
+  assert.ok(ownerMenu.includes('👤 پنل کاربری'));
+  assert.ok(!ownerMenu.includes('🎵 ریمیکس‌های جدید'));
+
+  const remixerMenu = keyboardTexts(evaluate(context, "mainKeyboard_('42')"));
+  assert.ok(remixerMenu.includes('🎵 مدیریت ریمیکس‌ها'));
+  assert.ok(remixerMenu.includes('👤 پنل کاربری'));
+  assert.ok(!remixerMenu.includes('🛠 پنل سازنده'));
+
+  const userMenu = keyboardTexts(evaluate(context, "mainKeyboard_('100')"));
+  assert.ok(userMenu.includes('🎵 ریمیکس‌های جدید'));
+  assert.ok(!userMenu.includes('🛠 پنل سازنده'));
+  assert.ok(!userMenu.includes('🎛 پنل ریمیکسر'));
+
+  const ownerAsRemixer = keyboardTexts(evaluate(context, "remixerKeyboard_('9001')"));
+  assert.ok(ownerAsRemixer.includes('🎵 مدیریت ریمیکس‌ها'));
+  assert.ok(ownerAsRemixer.includes('🛠 پنل سازنده'));
+});
+
+test('the /start main-menu message identifies the automatically selected panel', () => {
+  const context = createBotContext();
+  context.getSetting_ = function () { return ''; };
+  evaluate(context, "showMainMenu_('9001', '9001', true)");
+  assert.match(context.__sent.at(-1).text, /پنل فعال شما: پنل سازندهٔ اصلی/);
+  assert.ok(keyboardTexts(context.__sent.at(-1).keyboard).includes('📊 داشبورد مرکزی'));
+
+  context.__sent.length = 0;
+  evaluate(context, "showMainMenu_('100', '100', true)");
+  assert.match(context.__sent.at(-1).text, /پنل فعال شما: پنل کاربران/);
+  assert.ok(keyboardTexts(context.__sent.at(-1).keyboard).includes('🎵 ریمیکس‌های جدید'));
+});
+
+test('role changes refresh a started user’s panel immediately and revoked remixers fall back to users', () => {
+  const context = createBotContext();
+  context.__records.Users = [{ telegram_id: '42', status: 'active' }];
+  context.__remixers['42'] = {
+    telegram_id: '42', status: 'active', expires_at: '2099-01-01T00:00:00Z',
+    permissions_json: '["P1"]'
+  };
+
+  assert.equal(evaluate(context, "notifyUserPanelChanged_('42', 'فعال شد')"), true);
+  let labels = keyboardTexts(context.__sent.at(-1).keyboard);
+  assert.ok(labels.includes('🎵 مدیریت ریمیکس‌ها'));
+  assert.ok(!labels.includes('🎵 ریمیکس‌های جدید'));
+
+  context.__remixers['42'].status = 'inactive';
+  context.__remixers['42'].permissions_json = '[]';
+  assert.equal(evaluate(context, "notifyUserPanelChanged_('42', 'غیرفعال شد')"), true);
+  labels = keyboardTexts(context.__sent.at(-1).keyboard);
+  assert.ok(labels.includes('🎵 ریمیکس‌های جدید'));
+  assert.ok(!labels.includes('🎵 مدیریت ریمیکس‌ها'));
+  assert.ok(!labels.includes('🎛 پنل ریمیکسر'));
+
+  context.__records.Users[0].status = 'inactive';
+  const sentCount = context.__sent.length;
+  assert.equal(evaluate(context, "notifyUserPanelChanged_('42', 'نباید ارسال شود')"), false);
+  assert.equal(context.__sent.length, sentCount);
 });
 
 test('channel access is tenant-scoped and expires with the remixer account', () => {
