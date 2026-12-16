@@ -1,16 +1,9 @@
-/*
- * Telegram + Google Sheets starter for Google Apps Script.
- * Copy this file into the bound Apps Script project (for example, Code.gs).
- * Secrets are stored only in Script Properties, never in cells or logs.
- */
 'use strict';
 
 const CONFIG_ = Object.freeze({
   MENU_NAME: '🤖 ربات تلگرام',
   TELEGRAM_API: 'https://api.telegram.org',
   DEDUPE_TTL_SECONDS: 6 * 60 * 60,
-  STALE_PROCESSING_MS: 5 * 60 * 1000,
-  PROCESSED_UPDATE_RETENTION_HOURS: 24,
   ERROR_LOG_RETENTION_DAYS: 90,
   MAX_TELEGRAM_ATTEMPTS: 4,
   ALLOWED_UPDATES: [
@@ -32,8 +25,7 @@ const PROPERTY_KEYS_ = Object.freeze({
 
 const SCHEMAS_ = Object.freeze([
   { name: 'Settings', headers: ['key', 'value', 'updated_at'] },
-  { name: 'ErrorLogs', headers: ['timestamp', 'source', 'message', 'update_id'] },
-  { name: 'ProcessedUpdates', headers: ['update_id', 'received_at', 'status'] }
+  { name: 'ErrorLogs', headers: ['timestamp', 'source', 'message', 'update_id'] }
 ]);
 
 const MANAGED_TRIGGER_NAMES_ = Object.freeze([
@@ -365,7 +357,7 @@ function handleUpdate_(update) {
     } else if (command === '/help') {
       telegramRequest_('sendMessage', {
         chat_id: message.chat.id,
-        text: 'این یک اسکلت اولیهٔ بات است. برای اضافه‌کردن امکانات، بخش handleUpdate_ در code.js را تکمیل کنید.'
+        text: 'این یک اسکلت اولیهٔ بات است. برای اضافه‌کردن امکانات، بخش handleUpdate_ در Code.gs را تکمیل کنید.'
       });
     }
   }
@@ -391,14 +383,9 @@ function notifWorkerJob() {
   // TODO: app-specific notification logic.
 }
 
-/** Generic maintenance: prune old update dedupe records and old error logs. */
+/** Generic maintenance: prune old error logs. */
 function maintenanceJob() {
   try {
-    pruneRowsBefore_(
-      'ProcessedUpdates',
-      2,
-      Date.now() - CONFIG_.PROCESSED_UPDATE_RETENTION_HOURS * 60 * 60 * 1000
-    );
     pruneRowsBefore_(
       'ErrorLogs',
       1,
@@ -590,63 +577,56 @@ function textResponse_(text) {
   return ContentService.createTextOutput(String(text)).setMimeType(ContentService.MimeType.TEXT);
 }
 
-/** Claims update_id in a short lock and keeps a six-hour cache plus Sheet fallback. */
+/** Fast six-hour dedupe. No spreadsheet reads or writes happen on the happy path. */
 function claimUpdate_(updateId) {
   const key = 'telegram_update_' + updateId;
-  const cache = CacheService.getScriptCache();
-  const lock = LockService.getScriptLock();
-  lock.waitLock(10000);
+  let cache = null;
   try {
-    if (cache.get(key)) return { duplicate: true, key: key, row: 0 };
+    cache = CacheService.getScriptCache();
+    if (cache.get(key)) return { duplicate: true, key: key, claimed: false, cache: cache };
+  } catch (ignored) {
+    // If the cache service is unavailable, still handle the message rather than dropping it.
+    return { duplicate: false, key: key, claimed: false, cache: null };
+  }
 
-    let rowNumber = 0;
-    const spreadsheet = tryGetSpreadsheet_();
-    const sheet = spreadsheet && spreadsheet.getSheetByName('ProcessedUpdates');
-    if (sheet && sheet.getLastRow() > 1) {
-      const match = sheet.getRange(2, 1, sheet.getLastRow() - 1, 1)
-        .createTextFinder(String(updateId))
-        .matchEntireCell(true)
-        .findNext();
-      if (match) {
-        rowNumber = match.getRow();
-        const record = sheet.getRange(rowNumber, 2, 1, 2).getValues()[0];
-        const receivedAt = record[0] instanceof Date ? record[0].getTime() : 0;
-        const age = Date.now() - receivedAt;
-        const status = String(record[1] || '');
-        const retryStaleProcessing = status === 'processing' && age > CONFIG_.STALE_PROCESSING_MS;
-        const retryFailed = status === 'failed';
-        if (age >= 0 && age < CONFIG_.DEDUPE_TTL_SECONDS * 1000 && !retryFailed && !retryStaleProcessing) {
-          cache.put(key, '1', CONFIG_.DEDUPE_TTL_SECONDS);
-          return { duplicate: true, key: key, row: rowNumber };
-        }
-        sheet.getRange(rowNumber, 2, 1, 2).setValues([[new Date(), 'processing']]);
-      } else {
-        sheet.appendRow([String(updateId), new Date(), 'processing']);
-        rowNumber = sheet.getLastRow();
-      }
-    }
-    cache.put(key, '1', CONFIG_.DEDUPE_TTL_SECONDS);
-    return { duplicate: false, key: key, row: rowNumber };
+  let lock;
+  let locked = false;
+  try {
+    lock = LockService.getScriptLock();
+    locked = lock.tryLock(250);
+  } catch (ignored) {
+    return { duplicate: false, key: key, claimed: false, cache: null };
+  }
+  if (!locked) {
+    // Prefer a quick response over waiting behind another webhook execution.
+    let duplicate = false;
+    try { duplicate = Boolean(cache.get(key)); } catch (ignored) {}
+    return { duplicate: duplicate, key: key, claimed: false, cache: cache };
+  }
+  try {
+    if (cache.get(key)) return { duplicate: true, key: key, claimed: false, cache: cache };
+    // A short in-flight marker prevents concurrent duplicate deliveries. A successful
+    // handler upgrades it to the full dedupe TTL; a failed one removes it.
+    cache.put(key, 'processing', 120);
+    return { duplicate: false, key: key, claimed: true, cache: cache };
+  } catch (ignored) {
+    return { duplicate: false, key: key, claimed: false, cache: null };
   } finally {
     lock.releaseLock();
   }
 }
 
 function finishUpdate_(claim, status) {
-  const cache = CacheService.getScriptCache();
-  if (claim.row) {
-    try {
-      const spreadsheet = tryGetSpreadsheet_();
-      const sheet = spreadsheet && spreadsheet.getSheetByName('ProcessedUpdates');
-      if (sheet && claim.row <= sheet.getLastRow()) {
-        sheet.getRange(claim.row, 3).setValue(status);
-      }
-    } catch (error) {
-      logError_('finishUpdate_', error, '');
+  if (!claim.claimed || !claim.cache) return;
+  try {
+    if (status === 'processed') {
+      claim.cache.put(claim.key, 'processed', CONFIG_.DEDUPE_TTL_SECONDS);
+    } else {
+      claim.cache.remove(claim.key);
     }
+  } catch (ignored) {
+    // Cache failures should not prevent sending a webhook response.
   }
-  // Mark the row first so a retry can safely claim it after the cache entry is removed.
-  if (status === 'failed') cache.remove(claim.key);
 }
 
 function telegramRequest_(method, payload, tokenOverride) {
