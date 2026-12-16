@@ -8,6 +8,7 @@ function handleSessionInput_(message, session) {
       case 'channel_setting': return handleChannelSettingInput_(message, session);
       case 'upload_remix': return handleUploadSession_(message, session);
       case 'schedule_remix': return handleScheduleRemixInput_(message, session);
+      case 'delete_remix': return handleDeleteRemixInput_(message, session);
       case 'owner_add_remixer': return handleOwnerAddRemixerInput_(message, session);
       case 'owner_edit_permissions': return handlePermissionEditInput_(message, session);
       case 'owner_disable_remixer': return handleDisableRemixerInput_(message, session);
@@ -15,6 +16,7 @@ function handleSessionInput_(message, session) {
       case 'owner_setting': return handleOwnerSettingInput_(message, session);
       case 'owner_create_role': return handleCreateRoleInput_(message, session);
       case 'search_remix': return handleSearchInput_(message, session);
+      case 'artist_filter': return handleArtistFilterInput_(message, session);
       case 'ad_create': return handleAdCreateInput_(message, session);
       case 'add_membership': return handleMembershipInput_(message, session);
       case 'remove_membership': return handleRemoveMembershipInput_(message, session);
@@ -283,7 +285,8 @@ function handleSearchInput_(message, session) {
   if (query.length < 2) return sendPlatformText_(message.chat.id, 'برای جست‌وجو حداقل دو نویسه وارد کنید.');
   const results = listRecords_('Remixes').filter(function (remix) {
     if (remix.status !== 'published') return false;
-    const haystack = [remix.title, remix.artist, remix.remixer_name, remix.hashtags].join(' ').toLowerCase();
+    const artistTags = parseArtistNames_(remix.artist).map(artistHashtag_).join(' ');
+    const haystack = [remix.title, remix.artist, artistTags, remix.remixer_name, remix.hashtags].join(' ').toLowerCase();
     return haystack.indexOf(query) !== -1;
   }).slice(0, 12);
   if (!results.length) {
