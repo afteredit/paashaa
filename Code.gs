@@ -294,7 +294,7 @@ function runMaintenanceNow() {
 
 /** Web app health response. This intentionally reveals no configuration values. */
 function doGet() {
-  return ContentService.createTextOutput('Telegram bot endpoint is ready.').setMimeType(ContentService.MimeType.TEXT);
+  return HtmlService.createHtmlOutput('Telegram bot endpoint is ready.');
 }
 
 /** Telegram webhook receiver. The ws query secret is checked before parsing the body. */
@@ -574,7 +574,9 @@ function constantTimeEquals_(left, right) {
 }
 
 function textResponse_(text) {
-  return ContentService.createTextOutput(String(text)).setMimeType(ContentService.MimeType.TEXT);
+  // ContentService responses are served through a googleusercontent.com redirect (302),
+  // which Telegram rejects for webhooks. HtmlService returns the webhook body directly.
+  return HtmlService.createHtmlOutput(String(text));
 }
 
 /** Fast six-hour dedupe. No spreadsheet reads or writes happen on the happy path. */
