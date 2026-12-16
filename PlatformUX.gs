@@ -1,6 +1,7 @@
 const USER_MENU_ROWS_ = Object.freeze([
   ['🎵 ریمیکس‌های جدید', '🔥 ریمیکس‌های پرطرفدار'],
   ['👑 ریمیکس‌های VIP', '🔎 جست‌وجوی موزیک'],
+  ['🎤 جست‌وجو بر اساس آرتیست'],
   ['📥 دانلودهای من', '⭐ علاقه‌مندی‌های من'],
   ['👑 عضویت VIP', '👤 حساب کاربری من'],
   ['📢 کانال‌های ما', '💬 پشتیبانی'],
@@ -186,6 +187,7 @@ function handleMenuAction_(message, userId, text) {
   if (text === '🔥 ریمیکس‌های پرطرفدار') return showRemixList_(chatId, userId, 'popular');
   if (text === '👑 ریمیکس‌های VIP') return showRemixList_(chatId, userId, 'vip');
   if (text === '🔎 جست‌وجوی موزیک') return startSearch_(chatId, userId);
+  if (text === '🎤 جست‌وجو بر اساس آرتیست') return showArtistFilterMenu_(chatId, userId);
   if (text === '📥 دانلودهای من') return showMyDownloads_(chatId, userId);
   if (text === '⭐ علاقه‌مندی‌های من') return showFavorites_(chatId, userId);
   if (text === '👤 حساب کاربری من') return showMyAccount_(chatId, userId);
@@ -193,6 +195,7 @@ function handleMenuAction_(message, userId, text) {
   if (text === '📢 کانال‌های ما') return showPublicChannels_(chatId, userId);
 
   if (text === '➕ آپلود ریمیکس جدید') return startRemixUpload_(chatId, userId);
+  if (text === '🗑 حذف ریمیکس') return startDeleteRemix_(chatId, userId);
   if (text === '📅 زمان‌بندی انتشار') return startScheduleRemix_(chatId, userId);
   if (text === '🎚 مدیریت دمو') return demoManagementMenu_(chatId, userId);
   if (text === '➕ افزودن کانال') return startAddChannel_(chatId, userId);
@@ -386,11 +389,35 @@ function sessionKeyboard_(session) {
     }).filter(function (row) { return row.length; });
     return withNavigation(rows);
   }
+  if (state === 'delete_remix' && step === 'select') {
+    rows = (data.remix_labels || []).map(function (label) { return [String(label)]; });
+    const navigation = [];
+    if (Number(data.page || 0) > 0) navigation.push('⬅️ صفحهٔ قبل');
+    if (Number(data.page || 0) + 1 < Number(data.page_count || 0)) navigation.push('➡️ صفحهٔ بعد');
+    if (navigation.length) rows.push(navigation);
+    return withNavigation(rows);
+  }
+  if (state === 'delete_remix' && step === 'confirm') {
+    return withNavigation([['🗑️ تأیید حذف'], ['❌ لغو حذف']]);
+  }
+  if (state === 'artist_filter' && step === 'select') {
+    rows = (data.page_artist_names || []).map(function (name, index) {
+      return ['🎤 ' + (index + 1) + '. ' + truncateText_(name, 42)];
+    });
+    const navigation = [];
+    if (Number(data.page || 0) > 0) navigation.push('⬅️ آرتیست‌های قبلی');
+    if (Number(data.page || 0) + 1 < Number(data.page_count || 0)) navigation.push('➡️ آرتیست‌های بعدی');
+    if (navigation.length) rows.push(navigation);
+    rows.push(['🔎 جست‌وجوی متنی']);
+    return withNavigation(rows);
+  }
   if (state === 'remix_detail') return withNavigation([
     ['⬇️ دریافت موزیک', '⭐ افزودن به علاقه‌مندی‌ها']
   ]);
   if (state === 'upload_remix') {
     if (step === 'channel') rows = choices(data.channel_choices);
+    else if (step === 'artist') return artistSelectionKeyboard_(data);
+    else if (step === 'artist_manual') rows = [['⏭ رد کردن']];
     else if (step === 'demo_mode') rows = [['🎧 دمو دستی', '🚫 بدون دمو'], ['⚙️ ساخت دمو خودکار']];
     else if (step === 'access_level') rows = hasPermission_(data.owner_id, 'P5')
       ? [['🆓 رایگان', '👑 فقط VIP']]
@@ -444,22 +471,25 @@ function sessionPrompt_(session) {
     'channel_setting:value': 'مقدار جدید تنظیم را وارد کنید یا /clear بفرستید.',
     'upload_remix:channel': 'کانال مقصد را انتخاب کنید.',
     'upload_remix:title': 'نام موزیک را وارد کنید.',
-    'upload_remix:artist': 'نام خواننده را وارد کنید.',
+    'upload_remix:artist': 'از فهرست هنرمندان قبلی انتخاب کنید، آرتیست‌ها را هرکدام در یک خط دستی وارد کنید، یا هر دو روش را ترکیب کنید.',
+    'upload_remix:artist_manual': 'نام هر هنرمند را در یک خط جداگانه بفرستید.',
     'upload_remix:remixer_name': 'نام ریمیکسر را وارد کنید یا رد کنید.',
     'upload_remix:description': 'توضیحات موزیک را وارد کنید یا رد کنید.',
     'upload_remix:hashtags': 'هشتگ‌ها را وارد کنید یا رد کنید.',
     'upload_remix:instagram_url': 'لینک اینستاگرام را وارد کنید یا رد کنید.',
     'upload_remix:remixer_telegram': 'آیدی تلگرام ریمیکسر را وارد کنید یا رد کنید.',
     'upload_remix:additional_links': 'لینک‌های اضافی را وارد کنید یا رد کنید.',
-    'upload_remix:cover': 'کاور را بفرستید یا «بدون کاور» را انتخاب کنید.',
-    'upload_remix:video': 'ویدیو یا لینک را بفرستید یا رد کنید.',
+    'upload_remix:cover': 'کاور را به شکل عکس یا ویدیو بفرستید یا «بدون کاور» را انتخاب کنید.',
+    'upload_remix:video': 'لینک HTTPS ویدیوی مکمل یا فایل ویدیو را بفرستید؛ اگر کاور ویدیویی فرستاده‌اید، رد کنید.',
     'upload_remix:audio': 'فایل کامل صوتی را ارسال کنید.',
     'upload_remix:demo_mode': 'روش دمو را انتخاب کنید.',
-    'upload_remix:demo_file': 'فایل دمو را ارسال کنید.',
+    'upload_remix:demo_file': 'دمو را به‌صورت Audio، فایل صوتی یا Voice تلگرام بفرستید.',
     'upload_remix:ad_id': 'شناسهٔ تبلیغ فعال را وارد کنید یا رد کنید.',
     'upload_remix:access_level': 'سطح دسترسی رایگان یا VIP را انتخاب کنید.',
     'upload_remix:confirm': 'پیش‌نمایش را تأیید، ویرایش یا لغو کنید.',
     'schedule_remix:remix_id': 'شناسهٔ پیش‌نویس را وارد کنید.',
+    'delete_remix:select': 'ریمیکسی را که می‌خواهید حذف کنید از فهرست انتخاب کنید.',
+    'delete_remix:confirm': 'حذف ریمیکس انتخاب‌شده را تأیید یا لغو کنید.',
     'schedule_remix:time': 'زمان آینده را با قالب YYYY-MM-DD HH:MM وارد کنید.',
     'owner_add_remixer:telegram_id': 'آیدی عددی تلگرام ریمیکسر را وارد کنید.',
     'owner_add_remixer:display_name': 'نام نمایشی ریمیکسر را وارد کنید.',
@@ -477,6 +507,7 @@ function sessionPrompt_(session) {
     'owner_create_role:name': 'نام نقش جدید را وارد کنید.',
     'owner_create_role:permissions': 'مجوزهای نقش را انتخاب و ذخیره کنید.',
     'search_remix:query': 'نام، آرتیست، ریمیکسر یا هشتگ را برای جست‌وجو وارد کنید.',
+    'artist_filter:select': 'یک آرتیست را برای دیدن ریمیکس‌هایش انتخاب کنید.',
     'ad_create:title': 'عنوان تبلیغ را وارد کنید.',
     'ad_create:body': 'متن تبلیغ را وارد کنید.',
     'ad_create:url': 'لینک HTTPS را وارد کنید یا رد کنید.',

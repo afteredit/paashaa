@@ -3,14 +3,14 @@ const BROADCAST_CHECKPOINT_INTERVAL_ = 10;
 const BROADCAST_MAX_RUNTIME_MS_ = 4 * 60 * 1000;
 const BROADCAST_SLEEP_MS_ = 50;
 
-function enqueueForwardJob_(createdBy, ownerId, channelId, messageId, remixId) {
+function enqueueForwardJob_(createdBy, ownerId, channelId, messageId, remixId, demoMessageId) {
   appendRecord_('BroadcastQueue', {
     job_id: newId_(), owner_id: String(ownerId), created_by: String(createdBy), kind: 'forward',
     text: '', file_id: '', channel_id: String(channelId),
     message_id: String(messageId), remix_id: String(remixId),
     target_group: 'all', status: 'queued', cursor: 0,
     success_count: 0, failure_count: 0,
-    created_at: new Date(), updated_at: new Date()
+    created_at: new Date(), updated_at: new Date(), demo_message_id: String(demoMessageId || '')
   });
 }
 
@@ -71,12 +71,21 @@ function handleBroadcastInput_(message, session) {
 function broadcastMessageTo_(job, chatId, forwardMarkup) {
   if (job.kind === 'forward') {
     if (!forwardMarkup) throw new Error('صف بازنشر ریمیکس نامعتبر است.');
-    return telegramRequest_('copyMessage', {
-      chat_id: chatId,
-      from_chat_id: job.channel_id,
-      message_id: Number(job.message_id),
-      reply_markup: forwardMarkup
-    });
+    const copy = function (messageId, markup) {
+      const payload = {
+        chat_id: chatId,
+        from_chat_id: job.channel_id,
+        message_id: Number(messageId)
+      };
+      if (markup) payload.reply_markup = markup;
+      return telegramRequest_('copyMessage', payload);
+    };
+    const demoId = String(job.demo_message_id || '');
+    if (demoId && demoId !== String(job.message_id)) {
+      copy(job.message_id, null);
+      return copy(demoId, forwardMarkup);
+    }
+    return copy(job.message_id, forwardMarkup);
   }
   const payload = { chat_id: chatId };
   if (job.text) payload.caption = job.text;
@@ -128,7 +137,8 @@ function runBroadcastQueue_() {
       const validForward = remix && remix.status === 'published'
         && String(remix.owner_id) === jobOwnerId
         && String(remix.channel_id) === String(job.channel_id)
-        && String(remix.channel_message_id) === String(job.message_id);
+        && String(remix.channel_message_id) === String(job.message_id)
+        && (!job.demo_message_id || String(remix.demo_message_id || '') === String(job.demo_message_id));
       if (!validForward || !bot.username) {
         job.status = 'failed';
         job.updated_at = new Date();

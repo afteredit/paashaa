@@ -46,10 +46,10 @@ function createBotContext() {
     listRecords_ = function (name) { return __records[name] || []; };
     getRecord_ = function (name, key) {
       const keys = {
-        Users: 'telegram_id', Remixers: 'telegram_id', Channels: 'channel_id',
+        Users: 'telegram_id', Remixers: 'telegram_id', Channels: 'channel_id', Artists: 'artist_id',
         Remixes: 'remix_id', VIPPlans: 'plan_id', VIPSubscriptions: 'subscription_id',
         Payments: 'payment_id', Ads: 'ad_id', SupportTickets: 'ticket_id',
-        Sessions: 'telegram_id', MembershipChannels: 'membership_id', BroadcastQueue: 'job_id'
+        Sessions: 'telegram_id', MembershipChannels: 'membership_id', BroadcastQueue: 'job_id', PublishQueue: 'job_id'
       };
       const field = keys[name];
       return field ? (listRecords_(name).find(function (row) { return String(row[field]) === String(key); }) || null) : null;
@@ -60,10 +60,10 @@ function createBotContext() {
       __writes.push({ name: name, record: record });
       const rows = __records[name] || (__records[name] = []);
       const keys = {
-        Users: 'telegram_id', Remixers: 'telegram_id', Channels: 'channel_id',
+        Users: 'telegram_id', Remixers: 'telegram_id', Channels: 'channel_id', Artists: 'artist_id',
         Remixes: 'remix_id', VIPPlans: 'plan_id', VIPSubscriptions: 'subscription_id',
         Payments: 'payment_id', Ads: 'ad_id', SupportTickets: 'ticket_id',
-        Sessions: 'telegram_id', MembershipChannels: 'membership_id', BroadcastQueue: 'job_id'
+        Sessions: 'telegram_id', MembershipChannels: 'membership_id', BroadcastQueue: 'job_id', PublishQueue: 'job_id'
       };
       const field = keys[name];
       const index = field ? rows.findIndex(function (row) { return String(row[field]) === String(record[field]); }) : -1;
@@ -98,9 +98,10 @@ test('schema changes stay trailing so setup can migrate existing Sheets without 
     name: String(schema.name), headers: Array.from(schema.headers, String)
   }));
   const tailByName = {
-    BroadcastQueue: 'created_by',
+    Artists: 'updated_at',
+    BroadcastQueue: 'demo_message_id',
     PublishQueue: 'created_by',
-    Remixes: 'demo_message_id',
+    Remixes: 'demo_media_type',
     SupportTickets: 'owner_id',
     VIPPlans: 'owner_id',
     VIPSubscriptions: 'owner_id',
@@ -111,6 +112,79 @@ test('schema changes stay trailing so setup can migrate existing Sheets without 
     assert.ok(schema, `missing schema ${name}`);
     assert.equal(schema.headers.at(-1), expectedTail, `${name} new field should be appended`);
   });
+});
+
+test('artist names are parsed one per line, tagged automatically, and reused per remixer', () => {
+  const context = createBotContext();
+  context.artistInput = ['Nova Ray', 'NOVA RAY', 'Sahar & Co.'].join(String.fromCharCode(10));
+  assert.deepEqual(Array.from(evaluate(context, 'parseArtistNames_(artistInput)'), String), ['Nova Ray', 'Sahar & Co.']);
+  assert.equal(evaluate(context, "artistHashtag_('Nova Ray')"), '#Nova_Ray');
+  assert.equal(evaluate(context, "artistHashtag_('Sahar & Co.')"), '#Sahar_Co');
+  context.reservedArtistInput = ['constructor', '__proto__'].join(String.fromCharCode(10));
+  assert.deepEqual(Array.from(evaluate(context, 'parseArtistNames_(reservedArtistInput)'), String), ['constructor', '__proto__']);
+
+  let sequence = 0;
+  context.Utilities.getUuid = function () { sequence += 1; return 'artist-id-' + sequence; };
+  evaluate(context, "rememberArtistNames_('42', '42', ['Nova Ray', 'NOVA RAY', 'Sahar & Co.'])");
+  context.__records.Remixes = [
+    { remix_id: 'legacy', owner_id: '43', artist: 'Other Artist', status: 'published' }
+  ];
+  assert.equal(context.__records.Artists.length, 2);
+  assert.deepEqual(Array.from(evaluate(context, "knownArtistNames_('42', '42')"), String).sort(), ['Nova Ray', 'Sahar & Co.'].sort());
+  assert.deepEqual(Array.from(evaluate(context, "knownArtistNames_('43', '43')"), String), ['Other Artist']);
+});
+
+test('artist upload combines existing selections with multiple newly entered names', () => {
+  const context = createBotContext();
+  let sequence = 0;
+  context.Utilities.getUuid = function () { sequence += 1; return 'artist-id-' + sequence; };
+  context.__records.Artists = [{
+    artist_id: 'existing-id', owner_id: '9001', name: 'Existing Artist', normalized_name: 'existing artist',
+    created_by: '9001', created_at: new Date(0), updated_at: new Date(0)
+  }];
+  context.advanceUpload_ = function (chatId, userId, step, data) {
+    context.__lastAdvance = { chatId, userId, step, data };
+  };
+  context.artistUploadData = {
+    owner_id: '9001', artist_choices: ['Existing Artist'], artist_selected: []
+  };
+  context.selectArtistMessage = { from: { id: 9001 }, chat: { id: 9001 }, text: '▫️ 1. Existing Artist' };
+  evaluate(context, "handleUploadSession_(selectArtistMessage, { step: 'artist', data: artistUploadData })");
+  assert.deepEqual(Array.from(context.artistUploadData.artist_selected, String), ['Existing Artist']);
+
+  context.addManualArtistsMessage = { from: { id: 9001 }, chat: { id: 9001 }, text: '✍️ افزودن دستی' };
+  evaluate(context, "handleUploadSession_(addManualArtistsMessage, { step: 'artist', data: artistUploadData })");
+  assert.equal(context.__lastAdvance.step, 'artist_manual');
+  context.manualArtistsMessage = {
+    from: { id: 9001 }, chat: { id: 9001 },
+    text: ['New Artist', 'Collab Project'].join(String.fromCharCode(10))
+  };
+  evaluate(context, "handleUploadSession_(manualArtistsMessage, { step: 'artist_manual', data: artistUploadData })");
+  assert.deepEqual(Array.from(context.artistUploadData.artist_selected, String), ['Existing Artist', 'New Artist', 'Collab Project']);
+  assert.equal(context.__records.Artists.length, 3);
+
+  context.continueArtistMessage = { from: { id: 9001 }, chat: { id: 9001 }, text: '✅ ادامه' };
+  evaluate(context, "handleUploadSession_(continueArtistMessage, { step: 'artist', data: artistUploadData })");
+  assert.equal(context.__lastAdvance.step, 'remixer_name');
+  assert.equal(context.__lastAdvance.data.artist, ['Existing Artist', 'New Artist', 'Collab Project'].join(String.fromCharCode(10)));
+});
+
+test('users can browse published remixes by exact artist name', () => {
+  const context = createBotContext();
+  context.__records.Remixes = [
+    { remix_id: 'r1', status: 'published', artist: ['Nova Ray', 'Sahar & Co.'].join(String.fromCharCode(10)), title: 'First', published_at: '2026-01-02T00:00:00Z' },
+    { remix_id: 'r2', status: 'published', artist: 'Nova Ray', title: 'Second', published_at: '2026-01-01T00:00:00Z' },
+    { remix_id: 'r3', status: 'draft', artist: 'Nova Ray', title: 'Draft' }
+  ];
+  assert.deepEqual(Array.from(evaluate(context, 'publicArtistNames_()'), String), ['Nova Ray', 'Sahar & Co.']);
+
+  evaluate(context, "showArtistFilterMenu_('100', '100')");
+  assert.ok(keyboardTexts(context.__sent.at(-1).keyboard).includes('🎤 1. Nova Ray'));
+  context.artistFilterMessage = { chat: { id: 100 }, from: { id: 100 }, text: '🎤 1. Nova Ray' };
+  evaluate(context, "handleArtistFilterInput_(artistFilterMessage, { data: { page: 0, page_artist_names: ['Nova Ray'] } })");
+  assert.match(context.__sent.at(-1).text, /ریمیکس‌های آرتیست: Nova Ray/);
+  const session = evaluate(context, "getCurrentSession_('100')");
+  assert.deepEqual(Array.from(session.data.remix_ids, String), ['r1', 'r2']);
 });
 
 test('owner is immutable authority; P1-P12 permissions stay independent and P12 is not owner', () => {
@@ -215,6 +289,35 @@ test('role changes refresh a started user’s panel immediately and revoked remi
   const sentCount = context.__sent.length;
   assert.equal(evaluate(context, "notifyUserPanelChanged_('42', 'نباید ارسال شود')"), false);
   assert.equal(context.__sent.length, sentCount);
+});
+
+test('manual demo upload accepts Telegram voice messages and remembers the media type', () => {
+  const context = createBotContext();
+  context.advanceUpload_ = function (chatId, userId, step, data, prompt) {
+    context.__advancedUpload = { chatId, userId, step, data, prompt };
+  };
+  context.demoMessage = {
+    from: { id: 9001 }, chat: { id: 9001 }, voice: { file_id: 'voice-demo-1', duration: 14 }
+  };
+  context.demoSession = { step: 'demo_file', data: { owner_id: '9001', demo_mode: 'manual' } };
+  evaluate(context, 'handleUploadSession_(demoMessage, demoSession)');
+  assert.equal(context.__advancedUpload.step, 'ad_id');
+  assert.equal(context.__advancedUpload.data.demo_file_id, 'voice-demo-1');
+  assert.equal(context.__advancedUpload.data.demo_media_type, 'voice');
+  assert.match(context.__advancedUpload.prompt, /تبلیغ/);
+});
+
+test('a video can be uploaded in the cover step instead of a photo', () => {
+  const context = createBotContext();
+  context.advanceUpload_ = function (chatId, userId, step, data) {
+    context.__advancedUpload = { step, data };
+  };
+  context.coverMessage = { from: { id: 9001 }, chat: { id: 9001 }, video: { file_id: 'cover-video-1' } };
+  context.coverSession = { step: 'cover', data: { owner_id: '9001' } };
+  evaluate(context, 'handleUploadSession_(coverMessage, coverSession)');
+  assert.equal(context.__advancedUpload.step, 'video');
+  assert.equal(context.__advancedUpload.data.video_file_id, 'cover-video-1');
+  assert.equal(context.__advancedUpload.data.cover_file_id, '');
 });
 
 test('channel access is tenant-scoped and expires with the remixer account', () => {
@@ -446,6 +549,202 @@ test('advertising and inline URLs remain HTTPS and carry a bot-tracked ad deep l
   assert.match(json, /start=dl_r1/);
   assert.match(json, /start=ad_ad1/);
   assert.doesNotMatch(json, /https:\/\/example\.test\/campaign/);
+});
+
+test('post captions render the release layout, artist hashtags, safe links, and channel ID in HTML', () => {
+  const context = createBotContext();
+  context.__records.Channels = [{ channel_id: '-10042', settings_json: JSON.stringify({ hashtags: '#House' }) }];
+  context.captionRemix = {
+    remix_id: 'r1', channel_id: '-10042', title: 'Song & Remix', artist: ['Nova Ray', 'Sahar & Co.'].join(String.fromCharCode(10)),
+    remixer_name: 'DJ Remix', description: 'New <club> sound', hashtags: '#Dance', instagram_url: 'https://instagram.com/dj',
+    remixer_telegram: '@djremixer', additional_links_json: JSON.stringify([
+      { label: 'Spotify', url: 'https://open.spotify.com/track?id=42&source=bot' }
+    ])
+  };
+  const caption = evaluate(context, 'formatRemixCaption_(captionRemix)');
+  context.caption = caption;
+  assert.match(caption, /<b>NEW REMIX RELEASE<\/b>/);
+  assert.match(caption, /<b>Song &amp; Remix – Remix<\/b>/);
+  assert.match(caption, /<b>Artist:<\/b>\nNova Ray — #Nova_Ray\nSahar &amp; Co\. — #Sahar_Co/);
+  assert.match(caption, /<b>Remixer:<\/b> DJ Remix/);
+  assert.match(caption, /<b>Remix Channel ID:<\/b> <code>-10042<\/code>$/);
+  assert.match(caption, /<a href="https:\/\/open\.spotify\.com\/track\?id=42&amp;source=bot">Spotify<\/a>/);
+  assert.match(caption, /<b>Details:<\/b> New &lt;club&gt; sound/);
+  assert.ok(evaluate(context, 'captionVisibleText_(caption)').length <= 950);
+
+  const longArtists = Array.from({ length: 8 }, (_, index) => ('Performer' + index + ' ').padEnd(60, 'X'));
+  context.longCaptionRemix = Object.assign({}, context.captionRemix, {
+    title: 'T'.repeat(120), artist: longArtists.join(String.fromCharCode(10)),
+    remixer_name: 'R'.repeat(60), description: 'D'.repeat(180), hashtags: '#LongTag '.repeat(20)
+  });
+  context.longCaption = evaluate(context, 'formatRemixCaption_(longCaptionRemix)');
+  assert.ok(evaluate(context, 'captionVisibleText_(longCaption)').length <= 950);
+  assert.match(context.longCaption, /<b>Artist:<\/b>\n#Performer0/);
+  assert.doesNotMatch(context.longCaption, /<b>Artist:<\/b>\nPerformer0 /);
+});
+
+test('voice demo is the CTA-bearing post and paired campaigns copy both post and demo', () => {
+  const context = createBotContext();
+  context.__records.Channels = [{
+    channel_id: '-1009001', owner_id: '9001', display_name: 'Remix Channel', status: 'active', settings_json: '{}'
+  }];
+  context.__records.Remixes = [{
+    remix_id: 'rVoice', owner_id: '9001', channel_id: '-1009001', status: 'draft', title: 'Voice Demo',
+    artist: 'Nova Ray', remixer_name: 'DJ', description: '', hashtags: '', instagram_url: '', remixer_telegram: '',
+    additional_links_json: '[]', cover_file_id: 'cover-photo', video_file_id: '', audio_file_id: 'full-song',
+    demo_file_id: 'voice-file', demo_media_type: 'voice', demo_message_id: '', ad_id: '', access_level: 'free',
+    published_media_type: '', channel_message_id: '', downloads_total: 0
+  }];
+  context.checkBotChannelAdmin_ = function () { return true; };
+  context.clearSession_ = function () {};
+  context.__telegramCalls = [];
+  context.telegramRequest_ = function (method, payload) {
+    context.__telegramCalls.push({ method, payload });
+    if (method === 'getMe') return { username: 'ExampleBot' };
+    if (method === 'sendPhoto') return { message_id: 101 };
+    if (method === 'sendVoice') return { message_id: 102 };
+    return { message_id: 103 };
+  };
+  context.enqueueForwardJob_ = function () { context.__forwardArgs = Array.from(arguments); };
+  evaluate(context, "publishRemix_(9001, '9001', 'rVoice')");
+
+  const photo = context.__telegramCalls.find((call) => call.method === 'sendPhoto');
+  const voice = context.__telegramCalls.find((call) => call.method === 'sendVoice');
+  assert.ok(photo);
+  assert.ok(!photo.payload.reply_markup, 'when a demo follows, the button should not sit under the cover');
+  assert.ok(voice);
+  assert.equal(voice.payload.voice, 'voice-file');
+  assert.ok(voice.payload.reply_markup.inline_keyboard.length > 0);
+  assert.equal(context.__records.Remixes[0].demo_message_id, '102');
+  assert.equal(context.__forwardArgs[5], '102');
+
+  context.__telegramCalls.length = 0;
+  context.job = { kind: 'forward', channel_id: '-1009001', message_id: '101', demo_message_id: '102' };
+  context.forwardMarkup = { inline_keyboard: [[{ text: 'Download', url: 'https://t.me/ExampleBot?start=dl_rVoice' }]] };
+  evaluate(context, 'broadcastMessageTo_(job, 100, forwardMarkup)');
+  assert.equal(context.__telegramCalls.length, 2);
+  assert.equal(context.__telegramCalls[0].method, 'copyMessage');
+  assert.equal(context.__telegramCalls[0].payload.message_id, 101);
+  assert.equal(context.__telegramCalls[0].payload.reply_markup, undefined);
+  assert.equal(context.__telegramCalls[1].payload.message_id, 102);
+  assert.deepEqual(context.__telegramCalls[1].payload.reply_markup, context.forwardMarkup);
+});
+
+test('video cover publication keeps download buttons beneath the separate audio demo', () => {
+  const context = createBotContext();
+  context.__records.Channels = [{
+    channel_id: '-1009002', owner_id: '9001', display_name: 'Video Channel', status: 'active', settings_json: '{}'
+  }];
+  context.__records.Remixes = [{
+    remix_id: 'rVideo', owner_id: '9001', channel_id: '-1009002', status: 'draft', title: 'Video Cover',
+    artist: 'Nova Ray', remixer_name: 'DJ', additional_links_json: '[]',
+    cover_file_id: '', video_file_id: 'video-cover-file', audio_file_id: 'full-song',
+    demo_file_id: 'audio-demo-file', demo_media_type: 'audio', demo_message_id: '', ad_id: '', access_level: 'free',
+    published_media_type: '', channel_message_id: '', downloads_total: 0
+  }];
+  context.checkBotChannelAdmin_ = function () { return true; };
+  context.clearSession_ = function () {};
+  context.telegramCalls = [];
+  context.telegramRequest_ = function (method, payload) {
+    context.telegramCalls.push({ method, payload });
+    if (method === 'getMe') return { username: 'ExampleBot' };
+    if (method === 'sendVideo') return { message_id: 201 };
+    if (method === 'sendAudio') return { message_id: 202 };
+    return { message_id: 203 };
+  };
+  context.enqueueForwardJob_ = function () {};
+  evaluate(context, "publishRemix_(9001, '9001', 'rVideo')");
+
+  const video = context.telegramCalls.find((call) => call.method === 'sendVideo');
+  const audio = context.telegramCalls.find((call) => call.method === 'sendAudio');
+  assert.ok(video);
+  assert.equal(video.payload.video, 'video-cover-file');
+  assert.equal(video.payload.reply_markup, undefined);
+  assert.ok(audio);
+  assert.equal(audio.payload.audio, 'audio-demo-file');
+  assert.ok(audio.payload.reply_markup.inline_keyboard.length > 0);
+  assert.equal(context.__records.Remixes[0].published_media_type, 'video');
+  assert.equal(context.__records.Remixes[0].demo_message_id, '202');
+});
+
+test('remix deletion requires confirmation, hides the record, cancels queued jobs, and deletes channel posts', () => {
+  const context = createBotContext();
+  context.__remixers['42'] = {
+    telegram_id: '42', status: 'active', expires_at: '2099-01-01T00:00:00Z', permissions_json: '["P1"]'
+  };
+  context.__records.Remixes = [
+    {
+      remix_id: 'rDelete', owner_id: '42', channel_id: '-10042', title: 'My Published Remix', artist: 'Nova Ray',
+      status: 'published', channel_message_id: '501', demo_message_id: '502'
+    },
+    { remix_id: 'rOther', owner_id: '43', channel_id: '-10043', title: 'Other Tenant', artist: 'Other Artist', status: 'published' }
+  ];
+  context.__records.PublishQueue = [{ job_id: 'p1', remix_id: 'rDelete', status: 'queued' }];
+  context.__records.BroadcastQueue = [{ job_id: 'b1', remix_id: 'rDelete', kind: 'forward', status: 'queued' }];
+  context.saveSession_ = function (userId, state, step, data) {
+    context.__session = { state, step, data };
+    return context.__session;
+  };
+  context.clearSession_ = function () { context.__session = null; };
+  context.deleteCalls = [];
+  context.telegramRequest_ = function (method, payload) {
+    context.deleteCalls.push({ method, payload });
+    return true;
+  };
+
+  evaluate(context, "handleMenuAction_({ chat: { id: 42 } }, '42', '🗑 حذف ریمیکس')");
+  assert.equal(context.__session.state, 'delete_remix');
+  assert.equal(context.__session.step, 'select');
+  assert.deepEqual(Array.from(context.__session.data.remix_ids, String), ['rDelete']);
+  context.managementKeyboard = evaluate(context, "remixManagementKeyboard_('42')");
+  assert.ok(keyboardTexts(context.managementKeyboard).includes('🗑 حذف ریمیکس'));
+  assert.match(context.__sent.at(-1).text, /ریمیکس موردنظر را برای حذف انتخاب کنید/);
+
+  context.deleteSelection = {
+    from: { id: 42 }, chat: { id: 42 }, text: '🗑️ 1. My Published Remix — منتشرشده'
+  };
+  evaluate(context, 'handleDeleteRemixInput_(deleteSelection, __session)');
+  assert.equal(context.__session.step, 'confirm');
+  assert.equal(context.__session.data.remix_id, 'rDelete');
+  assert.match(context.__sent.at(-1).text, /حذف «My Published Remix»/);
+  assert.ok(keyboardTexts(context.__sent.at(-1).keyboard).includes('🗑️ تأیید حذف'));
+  assert.ok(keyboardTexts(context.__sent.at(-1).keyboard).includes('❌ لغو حذف'));
+  assert.equal(context.__records.Remixes[0].status, 'published', 'selection alone must not delete');
+
+  context.deleteConfirmation = { from: { id: 42 }, chat: { id: 42 }, text: '🗑️ تأیید حذف' };
+  evaluate(context, 'handleSessionInput_(deleteConfirmation, __session)');
+  assert.equal(context.__records.Remixes[0].status, 'deleted');
+  assert.equal(context.__records.PublishQueue[0].status, 'cancelled');
+  assert.equal(context.__records.BroadcastQueue[0].status, 'cancelled');
+  assert.deepEqual(context.deleteCalls.map((call) => call.payload.message_id), [501, 502]);
+  assert.match(context.__sent.at(-1).text, /از فهرست ربات و امکان دانلود حذف شد/);
+  assert.deepEqual(Array.from(evaluate(context, 'publicArtistNames_()'), String), ['Other Artist']);
+});
+
+test('bot-catalog deletion succeeds even when Telegram refuses to remove an old channel post', () => {
+  const context = createBotContext();
+  context.__records.Remixes = [{
+    remix_id: 'old-post', owner_id: '9001', channel_id: '-10042', title: 'Old Post',
+    status: 'published', channel_message_id: '900', demo_message_id: ''
+  }];
+  context.clearSession_ = function () {};
+  context.telegramRequest_ = function () { throw new Error('message is too old'); };
+  evaluate(context, "softDeleteRemix_('100', '9001', 'old-post')");
+  assert.equal(context.__records.Remixes[0].status, 'deleted');
+  assert.match(context.__sent.at(-1).text, /از فهرست ربات و امکان دانلود حذف شد/);
+  assert.match(context.__sent.at(-1).text, /ممکن است پیام.*باقی مانده باشد/);
+});
+
+test('a remixer cannot delete another tenant remix even with P1', () => {
+  const context = createBotContext();
+  context.__remixers['42'] = {
+    telegram_id: '42', status: 'active', expires_at: '2099-01-01T00:00:00Z', permissions_json: '["P1"]'
+  };
+  context.__records.Remixes = [{ remix_id: 'r43', owner_id: '43', status: 'published', channel_message_id: '700' }];
+  const result = evaluate(context, "softDeleteRemix_('42', '42', 'r43')");
+  assert.equal(result, 'DENIED');
+  assert.equal(context.__records.Remixes[0].status, 'published');
+  assert.equal(context.__writes.length, 0);
 });
 
 test('session back navigation restores the previous state without discarding its data', () => {
