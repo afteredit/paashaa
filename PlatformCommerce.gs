@@ -341,7 +341,9 @@ function membershipManagementMenu_(chatId, userId) {
 function startAddMembershipChannel_(chatId, userId, scopeType) {
   if (!isOwner_(userId) && !hasPermission_(userId, 'P8')) return showAccessDenied_(chatId);
   if (scopeType === 'global') return sendPlatformText_(chatId, 'قانون عضویت در این ربات فقط برای کانال مشخص‌شده ثبت می‌شود تا فهرست سازنده و Pasha مشترک بماند.');
-  const channels = listAccessibleChannels_(userId).filter(function (channel) { return channel.status === 'active'; });
+  const channels = listAccessibleChannels_(userId).filter(function (channel) {
+    return channel.status === 'active' && canManageMembershipChannel_(userId, channel);
+  });
   if (!channels.length) return sendPlatformText_(chatId, 'ابتدا سازنده باید یک کانال فعال را متصل کند.');
   const choices = channels.map(function (channel) {
     return { id: String(channel.channel_id), label: '📢 ' + String(channel.display_name || channel.channel_id) + ' — ' + String(channel.channel_id) };
@@ -360,7 +362,7 @@ function handleMembershipInput_(message, session) {
   if (session.step === 'channel_choice') {
     const choice = (data.choices || []).filter(function (item) { return item.label === text; })[0];
     const channel = choice && getRecord_('Channels', choice.id);
-    if (!channel || channel.status !== 'active' || !canAccessChannel_(actorId, channel)) {
+    if (!channel || channel.status !== 'active' || !canManageMembershipChannel_(actorId, channel)) {
       return sendPlatformText_(message.chat.id, 'یک کانال فعال از فهرست مشترک را انتخاب کنید.');
     }
     data.scope_type = 'channel';
@@ -372,8 +374,8 @@ function handleMembershipInput_(message, session) {
   // Continue legacy in-flight setup sessions, but validate against the shared channel scope.
   if (session.step === 'scope_channel_id') {
     const channel = getRecord_('Channels', text);
-    if (!channel || channel.status !== 'active' || !canAccessChannel_(actorId, channel)) {
-      return sendPlatformText_(message.chat.id, 'کانال مقصد پیدا نشد یا در آرشیو مشترک قابل‌دسترسی نیست.');
+    if (!channel || channel.status !== 'active' || !canManageMembershipChannel_(actorId, channel)) {
+      return sendPlatformText_(message.chat.id, 'کانال مقصد پیدا نشد یا در آرشیو عضویت قابل‌مدیریت نیست.');
     }
     data.scope_type = 'channel';
     data.scope_id = String(channel.channel_id);
@@ -383,7 +385,7 @@ function handleMembershipInput_(message, session) {
 
   if (session.step === 'channel_id') {
     const targetChannel = getRecord_('Channels', String(data.scope_id || ''));
-    if (data.scope_type !== 'channel' || !targetChannel || !canAccessChannel_(actorId, targetChannel)) return showAccessDenied_(message.chat.id);
+    if (data.scope_type !== 'channel' || !targetChannel || !canManageMembershipChannel_(actorId, targetChannel)) return showAccessDenied_(message.chat.id);
     try {
       const chat = telegramRequest_('getChat', { chat_id: text });
       if (chat.type !== 'channel') throw new Error('شناسه باید متعلق به کانال باشد.');
@@ -408,7 +410,7 @@ function handleMembershipInput_(message, session) {
 
   if (session.step === 'label') {
     const targetChannel = getRecord_('Channels', String(data.scope_id || ''));
-    if (!targetChannel || targetChannel.status !== 'active' || !canAccessChannel_(actorId, targetChannel)) return showAccessDenied_(message.chat.id);
+    if (!targetChannel || targetChannel.status !== 'active' || !canManageMembershipChannel_(actorId, targetChannel)) return showAccessDenied_(message.chat.id);
     const ownerId = String(targetChannel.owner_id || getOwnerId_() || '');
     const record = {
       membership_id: newId_(), owner_id: ownerId,
@@ -428,7 +430,7 @@ function canManageMembership_(userId, item) {
   if (isOwner_(userId)) return true;
   if (!hasPermission_(userId, 'P8') || String(item.scope_type) !== 'channel') return false;
   const channel = getRecord_('Channels', String(item.scope_id || ''));
-  return Boolean(channel && canAccessChannel_(userId, channel));
+  return Boolean(channel && canManageMembershipChannel_(userId, channel));
 }
 
 function listMembershipChannels_(chatId, userId) {

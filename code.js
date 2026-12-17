@@ -2164,7 +2164,9 @@ function membershipManagementMenu_(chatId, userId) {
 function startAddMembershipChannel_(chatId, userId, scopeType) {
   if (!isOwner_(userId) && !hasPermission_(userId, 'P8')) return showAccessDenied_(chatId);
   if (scopeType === 'global') return sendPlatformText_(chatId, 'قانون عضویت در این ربات فقط برای کانال مشخص‌شده ثبت می‌شود تا فهرست سازنده و Pasha مشترک بماند.');
-  const channels = listAccessibleChannels_(userId).filter(function (channel) { return channel.status === 'active'; });
+  const channels = listAccessibleChannels_(userId).filter(function (channel) {
+    return channel.status === 'active' && canManageMembershipChannel_(userId, channel);
+  });
   if (!channels.length) return sendPlatformText_(chatId, 'ابتدا سازنده باید یک کانال فعال را متصل کند.');
   const choices = channels.map(function (channel) {
     return { id: String(channel.channel_id), label: '📢 ' + String(channel.display_name || channel.channel_id) + ' — ' + String(channel.channel_id) };
@@ -2183,7 +2185,7 @@ function handleMembershipInput_(message, session) {
   if (session.step === 'channel_choice') {
     const choice = (data.choices || []).filter(function (item) { return item.label === text; })[0];
     const channel = choice && getRecord_('Channels', choice.id);
-    if (!channel || channel.status !== 'active' || !canAccessChannel_(actorId, channel)) {
+    if (!channel || channel.status !== 'active' || !canManageMembershipChannel_(actorId, channel)) {
       return sendPlatformText_(message.chat.id, 'یک کانال فعال از فهرست مشترک را انتخاب کنید.');
     }
     data.scope_type = 'channel';
@@ -2195,8 +2197,8 @@ function handleMembershipInput_(message, session) {
   // Continue legacy in-flight setup sessions, but validate against the shared channel scope.
   if (session.step === 'scope_channel_id') {
     const channel = getRecord_('Channels', text);
-    if (!channel || channel.status !== 'active' || !canAccessChannel_(actorId, channel)) {
-      return sendPlatformText_(message.chat.id, 'کانال مقصد پیدا نشد یا در آرشیو مشترک قابل‌دسترسی نیست.');
+    if (!channel || channel.status !== 'active' || !canManageMembershipChannel_(actorId, channel)) {
+      return sendPlatformText_(message.chat.id, 'کانال مقصد پیدا نشد یا در آرشیو عضویت قابل‌مدیریت نیست.');
     }
     data.scope_type = 'channel';
     data.scope_id = String(channel.channel_id);
@@ -2206,7 +2208,7 @@ function handleMembershipInput_(message, session) {
 
   if (session.step === 'channel_id') {
     const targetChannel = getRecord_('Channels', String(data.scope_id || ''));
-    if (data.scope_type !== 'channel' || !targetChannel || !canAccessChannel_(actorId, targetChannel)) return showAccessDenied_(message.chat.id);
+    if (data.scope_type !== 'channel' || !targetChannel || !canManageMembershipChannel_(actorId, targetChannel)) return showAccessDenied_(message.chat.id);
     try {
       const chat = telegramRequest_('getChat', { chat_id: text });
       if (chat.type !== 'channel') throw new Error('شناسه باید متعلق به کانال باشد.');
@@ -2231,7 +2233,7 @@ function handleMembershipInput_(message, session) {
 
   if (session.step === 'label') {
     const targetChannel = getRecord_('Channels', String(data.scope_id || ''));
-    if (!targetChannel || targetChannel.status !== 'active' || !canAccessChannel_(actorId, targetChannel)) return showAccessDenied_(message.chat.id);
+    if (!targetChannel || targetChannel.status !== 'active' || !canManageMembershipChannel_(actorId, targetChannel)) return showAccessDenied_(message.chat.id);
     const ownerId = String(targetChannel.owner_id || getOwnerId_() || '');
     const record = {
       membership_id: newId_(), owner_id: ownerId,
@@ -2251,7 +2253,7 @@ function canManageMembership_(userId, item) {
   if (isOwner_(userId)) return true;
   if (!hasPermission_(userId, 'P8') || String(item.scope_type) !== 'channel') return false;
   const channel = getRecord_('Channels', String(item.scope_id || ''));
-  return Boolean(channel && canAccessChannel_(userId, channel));
+  return Boolean(channel && canManageMembershipChannel_(userId, channel));
 }
 
 function listMembershipChannels_(chatId, userId) {
@@ -2621,7 +2623,10 @@ function canAccessChannel_(userId, channel) {
   if (!isPashaUser_(userId) || !hasPermission_(userId, 'P1')) return false;
   const ownerId = String(getOwnerId_() || '');
   const pashaId = getPashaUserId_();
-  return String(channel.owner_id || '') === ownerId || String(channel.owner_id || '') === pashaId;
+  const settings = parseJson_(channel.settings_json, {});
+  return String(channel.owner_id || '') === ownerId
+    || String(channel.owner_id || '') === pashaId
+    || settings.pasha_shared === true;
 }
 
 function ownsChannel_(userId, channel) {
@@ -2633,12 +2638,26 @@ function canManageChannel_(userId, channel) {
   return hasPermission_(userId, 'P2') && ownsChannel_(userId, channel);
 }
 
+function canManageMembershipChannel_(userId, channel) {
+  if (!channel) return false;
+  if (isOwner_(userId)) return true;
+  if (!hasPermission_(userId, 'P8') || !canAccessChannel_(userId, channel)) return false;
+  const channelOwnerId = String(channel.owner_id || '');
+  return channelOwnerId === String(getOwnerId_() || '') || channelOwnerId === getPashaUserId_();
+}
+
 function canManageRemix_(userId, remix) {
   if (!remix) return false;
   if (isOwner_(userId)) return true;
   if (!hasPermission_(userId, 'P1')) return false;
   const channel = getRecord_('Channels', String(remix.channel_id || ''));
-  return Boolean(channel && String(channel.status || '') === 'active' && canAccessChannel_(userId, channel));
+  if (!channel || String(channel.status || '') !== 'active' || !canAccessChannel_(userId, channel)) return false;
+  const remixOwnerId = String(remix.owner_id || '');
+  const ownerId = String(getOwnerId_() || '');
+  const pashaId = getPashaUserId_();
+  const channelOwnerId = String(channel.owner_id || '');
+  return remixOwnerId === ownerId || remixOwnerId === pashaId
+    || (!remixOwnerId && (channelOwnerId === ownerId || channelOwnerId === pashaId));
 }
 
 function listAccessibleChannels_(userId) {
@@ -3802,14 +3821,69 @@ function handleAddChannelInput_(message, session) {
     saveSession_(userId, 'add_channel', 'description', data);
     return sendPlatformText_(chatId, 'توضیح کانال را بفرستید یا رد کنید.', sessionKeyboard_({ state: 'add_channel', step: 'description' }));
   }
+  if (session.step === 'confirm_pasha_share') {
+    if (!isOwner_(userId)) return showAccessDenied_(chatId);
+    if (value === '❌ لغو عملیات') {
+      clearSession_(userId);
+      return sendPlatformText_(chatId, 'اشتراک کانال لغو شد.', ownerKeyboard_());
+    }
+    if (value !== '✅ اشتراک با آرشیو Pasha') {
+      return sendPlatformText_(chatId, 'برای تأیید اشتراک کانال با آرشیو Pasha دکمهٔ تأیید را بزنید یا لغو کنید.', replyKeyboard_([
+        ['✅ اشتراک با آرشیو Pasha'], ['❌ لغو عملیات']
+      ]));
+    }
+    const pashaId = getPashaUserId_();
+    const pasha = pashaId ? getRemixer_(pashaId) : null;
+    if (!pasha || !remixerIsActive_(pasha)) {
+      clearSession_(userId);
+      return sendPlatformText_(chatId, 'حساب Pasha فعال نیست؛ ابتدا آن را در تنظیمات Pasha فعال کنید و سپس کانال را به اشتراک بگذارید.', ownerKeyboard_());
+    }
+    const existingChannel = getRecord_('Channels', String(data.channel_id));
+    const expectedOwnerId = String(data.existing_owner_id || '');
+    if (!existingChannel || !expectedOwnerId || String(existingChannel.owner_id || '') !== expectedOwnerId
+        || expectedOwnerId === String(getOwnerId_()) || expectedOwnerId === pashaId) {
+      clearSession_(userId);
+      return sendPlatformText_(chatId, 'مالکیت کانال از زمان بررسی تغییر کرده است؛ اتصال را دوباره آغاز کنید.', ownerKeyboard_());
+    }
+    const settings = parseJson_(existingChannel.settings_json, {});
+    settings.pasha_shared = true;
+    if (data.username) settings.username = data.username;
+    existingChannel.settings_json = JSON.stringify(settings);
+    existingChannel.status = 'active';
+    existingChannel.updated_at = new Date();
+    saveRecord_('Channels', existingChannel);
+    logActivity_(userId, 'channel', 'share_with_pasha', existingChannel.channel_id, 'ok', { previous_owner_id: expectedOwnerId });
+    clearSession_(userId);
+    return sendPlatformText_(chatId,
+      '✅ کانال «' + (existingChannel.display_name || existingChannel.channel_id) + '» به آرشیو Pasha هم اضافه شد. مالکیت اصلی حفظ شد و ریمیکس‌های قبلی حساب دیگر برای Pasha نمایش داده نمی‌شوند.',
+      ownerKeyboard_()
+    );
+  }
   if (session.step === 'description') {
     data.description = value === '⏭ رد کردن' ? '' : value;
     const existingChannel = getRecord_('Channels', String(data.channel_id));
-    const canOwnerAdoptPashaChannel = isOwner_(userId) && existingChannel
-      && String(existingChannel.owner_id) === getPashaUserId_();
-    if (existingChannel && String(existingChannel.owner_id) !== userId && !canOwnerAdoptPashaChannel) {
+    const existingOwnerId = String(existingChannel && existingChannel.owner_id || '');
+    const canOwnerAdoptPashaChannel = isOwner_(userId) && existingChannel && existingOwnerId === getPashaUserId_();
+    const canOwnerAdoptUnownedChannel = isOwner_(userId) && existingChannel && !existingOwnerId;
+    if (existingChannel && existingOwnerId !== userId && !canOwnerAdoptPashaChannel && !canOwnerAdoptUnownedChannel) {
+      if (isOwner_(userId)) {
+        const pashaId = getPashaUserId_();
+        const pasha = pashaId ? getRemixer_(pashaId) : null;
+        if (!pasha || !remixerIsActive_(pasha)) {
+          clearSession_(userId);
+          return sendPlatformText_(chatId, 'این کانال به حساب دیگری متصل است و حساب Pasha فعال نیست. ابتدا Pasha را فعال کنید تا کانال را با حفظ مالکیت به آرشیو مشترک اضافه کنید.');
+        }
+        data.existing_owner_id = existingOwnerId;
+        saveSession_(userId, 'add_channel', 'confirm_pasha_share', data);
+        return sendPlatformText_(chatId,
+          'این کانال به حساب دیگری متصل است. اگر تأیید کنید، مالکیت کانال و ریمیکس‌های فعلی حساب دیگر حفظ می‌شود؛ Pasha فقط می‌تواند ریمیکس‌های آرشیو مشترک را در این کانال منتشر و مدیریت کند. قوانین عضویت فعلی کانال نیز برای دانلودها باقی می‌مانند. ادامه می‌دهید؟',
+          replyKeyboard_([
+            ['✅ اشتراک با آرشیو Pasha'], ['❌ لغو عملیات']
+          ])
+        );
+      }
       clearSession_(userId);
-      return sendPlatformText_(chatId, 'این کانال قبلاً به حساب دیگری متصل شده است. فقط سازنده می‌تواند کانال قدیمی Pasha را به آرشیو مشترک منتقل کند.');
+      return sendPlatformText_(chatId, 'این کانال قبلاً به حساب دیگری متصل شده است. فقط سازنده می‌تواند آن را با تأیید و بدون انتقال مالکیت به آرشیو مشترک Pasha اضافه کند.');
     }
     const oldSettings = parseJson_(existingChannel && existingChannel.settings_json, {});
     const channel = Object.assign({}, existingChannel || {}, {
@@ -3852,7 +3926,10 @@ function startRemixUpload_(chatId, userId) {
   if (!isOwner_(userId) && !hasPermission_(userId, 'P1')) return showAccessDenied_(chatId);
   const channels = listAccessibleChannels_(userId);
   if (!channels.length) {
-    return sendPlatformText_(chatId, 'ابتدا باید کانال متصل داشته باشید. اگر مجوز P2 دارید، «مدیریت کانال‌ها ← افزودن کانال» را اجرا کنید؛ در غیر این صورت از سازنده بخواهید کانال را متصل کند.', remixerKeyboard_(userId));
+    const prompt = isPashaUser_(userId)
+      ? 'هنوز کانال مشترکی برای ریمیکس در دسترس نیست. از سازنده بخواهید کانال را متصل کند؛ اگر کانال قبلاً زیر حساب دیگری ثبت شده، سازنده می‌تواند آن را با تأیید به آرشیو Pasha هم اضافه کند.'
+      : 'ابتدا باید کانال متصل داشته باشید. از مسیر «مدیریت کانال‌ها ← افزودن کانال» کانال را متصل کنید یا از سازنده بخواهید آن را در آرشیو مشترک قرار دهد.';
+    return sendPlatformText_(chatId, prompt, remixerKeyboard_(userId));
   }
   const data = { owner_id: String(getOwnerId_() || userId), channel_id: '' };
   if (channels.length === 1) {
@@ -4128,11 +4205,14 @@ function saveRemixDraft_(userId, data) {
   }
   const channel = getRecord_('Channels', String(data.channel_id));
   if (!channel || channel.status !== 'active' || !canAccessChannel_(userId, channel)) throw new Error('کانال مقصد دیگر در دسترس نیست.');
+  const remixOwnerId = existing && existing.owner_id
+    ? String(existing.owner_id)
+    : String(isPashaUser_(userId) ? (getOwnerId_() || userId) : (channel.owner_id || getOwnerId_() || userId));
   const now = new Date();
   const remix = {
     remix_id: data.remix_id || newId_(),
     public_code: String(existing && existing.public_code || allocateRemixPublicCode_()),
-    owner_id: String(existing && existing.owner_id || channel.owner_id || getOwnerId_() || userId),
+    owner_id: remixOwnerId,
     channel_id: String(data.channel_id),
     title: data.title || '',
     artist: parseArtistNames_(data.artist || '').join('\n'),

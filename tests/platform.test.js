@@ -552,11 +552,61 @@ test('Pasha with a blank no-expiry date sees creator channels but cannot connect
   assert.equal(evaluate(context, "hasPermission_('42', 'P10')"), false);
   assert.equal(evaluate(context, "hasPermission_('42', 'P12')"), false);
   context.sharedChannel = { channel_id: '-10043', owner_id: '43' };
-  context.creatorChannel = { channel_id: '-1009001', owner_id: '9001' };
+  context.creatorChannel = { channel_id: '-1009001', owner_id: '9001', status: 'active' };
+  context.__records.Channels = [context.creatorChannel];
+  context.legacyCreatorRemix = { remix_id: 'legacy-shared', owner_id: '', channel_id: '-1009001' };
   assert.equal(evaluate(context, "canAccessChannel_('42', creatorChannel)"), true);
   assert.equal(evaluate(context, "canAccessChannel_('42', sharedChannel)"), false);
   assert.equal(evaluate(context, "canManageChannel_('42', creatorChannel)"), false);
+  assert.equal(evaluate(context, "canManageRemix_('42', legacyCreatorRemix)"), true);
   assert.equal(evaluate(context, "ownsChannel_('42', sharedChannel)"), false);
+});
+
+test('creator can share an existing tenant channel with Pasha without transferring ownership or exposing that tenant remix', () => {
+  const context = createBotContext();
+  context.__remixers['42'] = { telegram_id: '42', status: 'active', expires_at: '', permissions_json: '[]' };
+  context.__records.Channels = [{
+    channel_id: '-10043', owner_id: '43', status: 'active', display_name: 'Tenant 43 channel',
+    settings_json: JSON.stringify({ username: 'tenant_43' })
+  }];
+  context.__records.Remixes = [{
+    remix_id: 'tenant-remix', owner_id: '43', channel_id: '-10043', status: 'published', title: 'Private tenant remix'
+  }];
+  context.saveSession_ = function (userId, state, step, data) {
+    context.__savedSession = { userId: String(userId), state, step, data: JSON.parse(JSON.stringify(data || {})) };
+  };
+  context.clearSession_ = function () {};
+
+  context.shareChannelMessage = { from: { id: 9001 }, chat: { id: 9001 }, text: '⏭ رد کردن' };
+  context.shareChannelSession = {
+    step: 'description', data: { channel_id: '-10043', display_name: 'Tenant 43 channel', username: 'tenant_43' }
+  };
+  evaluate(context, 'handleAddChannelInput_(shareChannelMessage, shareChannelSession)');
+  assert.equal(context.__savedSession.step, 'confirm_pasha_share');
+  assert.equal(context.__records.Channels[0].settings_json, JSON.stringify({ username: 'tenant_43' }));
+  assert.match(context.__sent.at(-1).text, /مالکیت کانال و ریمیکس‌های فعلی حساب دیگر حفظ می‌شود/);
+
+  context.confirmShareMessage = { from: { id: 9001 }, chat: { id: 9001 }, text: '✅ اشتراک با آرشیو Pasha' };
+  context.confirmShareSession = { step: 'confirm_pasha_share', data: context.__savedSession.data };
+  evaluate(context, 'handleAddChannelInput_(confirmShareMessage, confirmShareSession)');
+  const channel = context.__records.Channels[0];
+  assert.equal(channel.owner_id, '43');
+  assert.equal(JSON.parse(channel.settings_json).pasha_shared, true);
+  assert.equal(evaluate(context, "canAccessChannel_('42', getRecord_('Channels', '-10043'))"), true);
+  assert.equal(evaluate(context, "canAccessChannel_('44', getRecord_('Channels', '-10043'))"), false);
+  assert.equal(evaluate(context, "canManageChannel_('42', getRecord_('Channels', '-10043'))"), false);
+  assert.equal(evaluate(context, "canManageMembershipChannel_('42', getRecord_('Channels', '-10043'))"), false);
+  assert.equal(evaluate(context, "canManageRemix_('42', getRecord_('Remixes', 'tenant-remix'))"), false);
+  evaluate(context, "startAddMembershipChannel_(42, '42', 'channel')");
+  assert.match(context.__sent.at(-1).text, /ابتدا سازنده باید یک کانال فعال را متصل کند/);
+
+  context.rememberArtistNames_ = function () {};
+  context.pashaDraftOnSharedChannel = { channel_id: '-10043', title: 'Pasha remix', artist: 'Nova Ray' };
+  evaluate(context, "saveRemixDraft_('42', pashaDraftOnSharedChannel)");
+  const pashaRemix = context.__records.Remixes.find((remix) => remix.title === 'Pasha remix');
+  assert.equal(pashaRemix.owner_id, '9001');
+  assert.equal(evaluate(context, "canManageRemix_('42', getRecord_('Remixes', '" + pashaRemix.remix_id + "'))"), true);
+  assert.deepEqual(Array.from(evaluate(context, "manageableRemixes_('42')"), (remix) => String(remix.remix_id)), [String(pashaRemix.remix_id)]);
 });
 
 test('creator and Pasha can independently update the same shared-channel remix but not another tenant remix', () => {

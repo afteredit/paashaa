@@ -243,7 +243,10 @@ function canAccessChannel_(userId, channel) {
   if (!isPashaUser_(userId) || !hasPermission_(userId, 'P1')) return false;
   const ownerId = String(getOwnerId_() || '');
   const pashaId = getPashaUserId_();
-  return String(channel.owner_id || '') === ownerId || String(channel.owner_id || '') === pashaId;
+  const settings = parseJson_(channel.settings_json, {});
+  return String(channel.owner_id || '') === ownerId
+    || String(channel.owner_id || '') === pashaId
+    || settings.pasha_shared === true;
 }
 
 function ownsChannel_(userId, channel) {
@@ -255,12 +258,26 @@ function canManageChannel_(userId, channel) {
   return hasPermission_(userId, 'P2') && ownsChannel_(userId, channel);
 }
 
+function canManageMembershipChannel_(userId, channel) {
+  if (!channel) return false;
+  if (isOwner_(userId)) return true;
+  if (!hasPermission_(userId, 'P8') || !canAccessChannel_(userId, channel)) return false;
+  const channelOwnerId = String(channel.owner_id || '');
+  return channelOwnerId === String(getOwnerId_() || '') || channelOwnerId === getPashaUserId_();
+}
+
 function canManageRemix_(userId, remix) {
   if (!remix) return false;
   if (isOwner_(userId)) return true;
   if (!hasPermission_(userId, 'P1')) return false;
   const channel = getRecord_('Channels', String(remix.channel_id || ''));
-  return Boolean(channel && String(channel.status || '') === 'active' && canAccessChannel_(userId, channel));
+  if (!channel || String(channel.status || '') !== 'active' || !canAccessChannel_(userId, channel)) return false;
+  const remixOwnerId = String(remix.owner_id || '');
+  const ownerId = String(getOwnerId_() || '');
+  const pashaId = getPashaUserId_();
+  const channelOwnerId = String(channel.owner_id || '');
+  return remixOwnerId === ownerId || remixOwnerId === pashaId
+    || (!remixOwnerId && (channelOwnerId === ownerId || channelOwnerId === pashaId));
 }
 
 function listAccessibleChannels_(userId) {
