@@ -533,7 +533,7 @@ test('a platform override queues a tenant remix only for that tenant audience', 
   };
   evaluate(context, 'runBroadcastQueue_()');
   assert.deepEqual(deliveries.map((delivery) => delivery.payload.chat_id), [100]);
-  assert.equal(deliveries[0].method, 'copyMessage');
+  assert.equal(deliveries[0].method, 'forwardMessage');
   const savedJob = context.__writes.filter((write) => write.name === 'BroadcastQueue').at(-1).record;
   assert.equal(savedJob.owner_id, '42');
   assert.equal(savedJob.created_by, '9001');
@@ -1129,6 +1129,8 @@ test('remix posts without a full audio file do not expose a broken download butt
     { kind: 'forward', channel_id: '-10042', message_id: '100', demo_message_id: '' },
     200, { inline_keyboard: [] }
   )`);
+  assert.equal(context.__telegramCalls.length, 1);
+  assert.equal(context.__telegramCalls[0].method, 'forwardMessage');
   assert.equal(context.__telegramCalls[0].payload.reply_markup, undefined);
 });
 
@@ -1285,7 +1287,7 @@ test('published captions use Telegram quote blocks, bold metadata, a public code
   assert.match(context.longCaption, /<b>A very long platform la…<\/b>/);
 });
 
-test('voice demo is the CTA-bearing post and paired campaigns copy both post and demo', () => {
+test('voice demo is the CTA-bearing post and recipient campaigns genuinely forward both channel posts', () => {
   const context = createBotContext();
   context.__records.Channels = [{
     channel_id: '-1009001', owner_id: '9001', display_name: 'Remix Channel', status: 'active', settings_json: '{"username":"remix_channel"}'
@@ -1305,6 +1307,7 @@ test('voice demo is the CTA-bearing post and paired campaigns copy both post and
     if (method === 'getMe') return { username: 'ExampleBot' };
     if (method === 'sendPhoto') return { message_id: 101 };
     if (method === 'sendVoice') return { message_id: 102 };
+    if (method === 'forwardMessage') return { message_id: Number(payload.message_id) + 100 };
     return { message_id: 103 };
   };
   context.enqueueForwardJob_ = function () { context.__forwardArgs = Array.from(arguments); };
@@ -1327,12 +1330,35 @@ test('voice demo is the CTA-bearing post and paired campaigns copy both post and
   context.job = { kind: 'forward', channel_id: '-1009001', message_id: '101', demo_message_id: '102' };
   context.forwardMarkup = { inline_keyboard: [[{ text: 'Download', url: 'https://t.me/ExampleBot?start=dl_rVoice' }]] };
   evaluate(context, 'broadcastMessageTo_(job, 100, forwardMarkup)');
-  assert.equal(context.__telegramCalls.length, 2);
-  assert.equal(context.__telegramCalls[0].method, 'copyMessage');
+  assert.equal(context.__telegramCalls.length, 3);
+  assert.equal(context.__telegramCalls[0].method, 'forwardMessage');
   assert.equal(context.__telegramCalls[0].payload.message_id, 101);
   assert.equal(context.__telegramCalls[0].payload.reply_markup, undefined);
+  assert.equal(context.__telegramCalls[1].method, 'forwardMessage');
   assert.equal(context.__telegramCalls[1].payload.message_id, 102);
-  assert.deepEqual(context.__telegramCalls[1].payload.reply_markup, context.forwardMarkup);
+  assert.equal(context.__telegramCalls[1].payload.reply_markup, undefined);
+  assert.equal(context.__telegramCalls[2].method, 'editMessageReplyMarkup');
+  assert.equal(context.__telegramCalls[2].payload.message_id, 202);
+  assert.deepEqual(context.__telegramCalls[2].payload.reply_markup, context.forwardMarkup);
+});
+
+test('genuine forwards keep the download button available if Telegram rejects keyboard editing', () => {
+  const context = createBotContext();
+  context.__telegramCalls = [];
+  context.telegramRequest_ = function (method, payload) {
+    context.__telegramCalls.push({ method, payload });
+    if (method === 'forwardMessage') return { message_id: 777 };
+    if (method === 'editMessageReplyMarkup') throw new Error('forward keyboard edit unavailable');
+    return { message_id: 778 };
+  };
+  context.job = { kind: 'forward', channel_id: '-1009001', message_id: '101', demo_message_id: '' };
+  context.downloadMarkup = { inline_keyboard: [[{ text: 'Download', url: 'https://t.me/ExampleBot?start=dl_rVoice' }]] };
+  evaluate(context, 'broadcastMessageTo_(job, 100, downloadMarkup)');
+  assert.deepEqual(context.__telegramCalls.map((call) => call.method), [
+    'forwardMessage', 'editMessageReplyMarkup', 'sendMessage'
+  ]);
+  assert.equal(context.__telegramCalls[2].payload.reply_parameters.message_id, 777);
+  assert.deepEqual(context.__telegramCalls[2].payload.reply_markup, context.downloadMarkup);
 });
 
 test('video cover publication keeps download buttons beneath the separate audio demo', () => {
