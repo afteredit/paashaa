@@ -9,7 +9,11 @@ function handleSessionInput_(message, session) {
       case 'upload_remix': return handleUploadSession_(message, session);
       case 'schedule_remix': return handleScheduleRemixInput_(message, session);
       case 'delete_remix': return handleDeleteRemixInput_(message, session);
-      case 'owner_add_remixer': return handleOwnerAddRemixerInput_(message, session);
+      case 'manage_remixes': return handleManageRemixesInput_(message, session);
+      case 'edit_remix': return handleEditRemixInput_(message, session);
+      case 'import_remix': return handleRemixForwardImport_(message, session);
+      case 'owner_configure_pasha': return handleConfigurePashaInput_(message, session);
+      case 'owner_disable_pasha': return handleDisablePashaInput_(message, session);
       case 'owner_edit_permissions': return handlePermissionEditInput_(message, session);
       case 'owner_disable_remixer': return handleDisableRemixerInput_(message, session);
       case 'set_user_status': return handleSetUserStatusInput_(message, session);
@@ -19,6 +23,7 @@ function handleSessionInput_(message, session) {
       case 'artist_filter': return handleArtistFilterInput_(message, session);
       case 'ad_create': return handleAdCreateInput_(message, session);
       case 'add_membership': return handleMembershipInput_(message, session);
+      case 'edit_membership': return handleEditMembershipInput_(message, session);
       case 'remove_membership': return handleRemoveMembershipInput_(message, session);
       case 'broadcast_create': return handleBroadcastInput_(message, session);
       case 'vip_purchase': return handleVipPurchaseInput_(message, session);
@@ -27,10 +32,7 @@ function handleSessionInput_(message, session) {
       case 'support_ticket': return handleSupportTicketInput_(message, session);
       case 'support_reply': return handleSupportReplyInput_(message, session);
       case 'browse': return handleBrowseSelection_(message, session);
-      case 'remix_detail':
-        if (String(message.text || '').trim() === '⬇️ دریافت موزیک') return downloadCurrentRemix_(chatId, userId);
-        if (String(message.text || '').trim().indexOf('⭐') === 0) return toggleCurrentFavorite_(chatId, userId);
-        return showRemixDetails_(chatId, userId, getRecord_('Remixes', session.data.remix_id));
+      case 'remix_detail': return handleRemixDetailInput_(message, session);
       default:
         clearSession_(userId);
         sendPlatformText_(chatId, 'وضعیت قبلی قابل ادامه نیست؛ منو دوباره باز شد.', mainKeyboard_(userId));
@@ -39,6 +41,93 @@ function handleSessionInput_(message, session) {
     logError_('handleSessionInput_', error, '');
     sendPlatformText_(chatId, 'خطا: ' + safeErrorMessage_(error) + '\nاطلاعات واردشده حفظ شد؛ می‌توانید دوباره تلاش کنید یا /cancel بفرستید.');
   }
+}
+
+function handleConfigurePashaInput_(message, session) {
+  const ownerId = String(message.from.id);
+  const chatId = message.chat.id;
+  if (!isOwner_(ownerId)) return showAccessDenied_(chatId);
+  const text = String(message.text || '').trim();
+  const data = session.data || {};
+
+  if (session.step === 'telegram_id') {
+    if (!/^\d{1,20}$/.test(text) || /^0+$/.test(text) || !Number.isSafeInteger(Number(text)) || text === ownerId) {
+      return sendPlatformText_(chatId, 'آیدی Pasha باید یک شناسهٔ عددی معتبر و متفاوت از سازنده باشد.');
+    }
+    if (!getRecord_('Users', text)) return sendPlatformText_(chatId, 'این حساب هنوز ربات را شروع نکرده است؛ ابتدا از Pasha بخواهید /start را بزند.');
+    data.telegram_id = text;
+    const currentPashaId = getPashaUserId_();
+    if (currentPashaId && currentPashaId !== text) {
+      data.previous_pasha_id = currentPashaId;
+      saveSession_(ownerId, 'owner_configure_pasha', 'confirm', data);
+      return sendPlatformText_(chatId, 'حساب Pasha از ' + currentPashaId + ' به ' + text + ' تغییر کند؟ حساب قبلی دسترسی پنل را از دست می‌دهد؛ ریمیکس‌ها و کانال مشترک حفظ می‌شوند.', replyKeyboard_([
+        ['✅ تأیید تغییر Pasha'], ['❌ لغو عملیات']
+      ]));
+    }
+    return savePashaAccount_(chatId, ownerId, data.telegram_id);
+  }
+
+  if (session.step === 'confirm') {
+    if (text !== '✅ تأیید تغییر Pasha') return sendPlatformText_(chatId, 'برای تغییر حساب، «✅ تأیید تغییر Pasha» را بزنید یا عملیات را لغو کنید.');
+    if (String(data.previous_pasha_id || '') !== getPashaUserId_()) return sendPlatformText_(chatId, 'تنظیم Pasha هم‌زمان تغییر کرده است؛ دوباره از منوی مدیریت Pasha شروع کنید.');
+    return savePashaAccount_(chatId, ownerId, data.telegram_id);
+  }
+}
+
+function savePashaAccount_(chatId, ownerId, pashaId) {
+  const id = String(pashaId || '');
+  const previousPashaId = getPashaUserId_();
+  if (!id || id === String(ownerId) || !getRecord_('Users', id)) return sendPlatformText_(chatId, 'حساب Pasha معتبر نیست یا هنوز ربات را شروع نکرده است.');
+
+  if (previousPashaId && previousPashaId !== id) {
+    const oldRemixer = getRemixer_(previousPashaId);
+    if (oldRemixer) {
+      oldRemixer.status = 'inactive';
+      oldRemixer.permissions_json = '[]';
+      saveRecord_('Remixers', oldRemixer);
+      notifyUserPanelChanged_(previousPashaId, 'دسترسی پنل Pasha به حساب دیگری منتقل شد؛ ریمیکس‌ها و سوابق شما حفظ شده‌اند.');
+    }
+  }
+
+  const previous = getRemixer_(id);
+  const remixer = {
+    telegram_id: id,
+    display_name: 'Pasha',
+    title: 'ریمیکسر اختصاصی',
+    plan: 'dedicated',
+    permissions_json: JSON.stringify(['P1', 'P6', 'P8']),
+    channel_ids_json: previous && previous.channel_ids_json ? previous.channel_ids_json : '[]',
+    status: 'active',
+    starts_at: previous && previous.starts_at ? previous.starts_at : new Date(),
+    expires_at: '',
+    created_at: previous && previous.created_at ? previous.created_at : new Date(),
+    created_by: String(ownerId)
+  };
+  saveRecord_('Remixers', remixer);
+  upsertSetting_(getSpreadsheet_(), 'PASHA_USER_ID', id);
+  logActivity_(ownerId, 'pasha', previous ? 'update' : 'configure', id, 'ok', { permissions: ['P1', 'P6', 'P8'] });
+  clearSession_(ownerId);
+  notifyUserPanelChanged_(id, '✅ پنل اختصاصی Pasha فعال شد. کانال‌های متصل‌شده توسط سازنده و آرشیو ریمیکس‌ها با او به‌اشتراک گذاشته شده‌اند.');
+  return sendPlatformText_(chatId, '✅ دسترسی اختصاصی Pasha ذخیره شد. از این پس همان کانال و آرشیو مشترک در پنل او در دسترس است.', ownerKeyboard_());
+}
+
+function handleDisablePashaInput_(message, session) {
+  const ownerId = String(message.from.id);
+  if (!isOwner_(ownerId)) return showAccessDenied_(message.chat.id);
+  if (session.step !== 'confirm') return sendPlatformText_(message.chat.id, 'مرحلهٔ غیرفعال‌سازی Pasha نامشخص است.');
+  const text = String(message.text || '').trim();
+  const data = session.data || {};
+  if (text !== '✅ تأیید غیرفعال‌سازی Pasha') return sendPlatformText_(message.chat.id, 'برای ادامه «✅ تأیید غیرفعال‌سازی Pasha» را بزنید یا /cancel کنید.');
+  if (String(data.telegram_id || '') !== getPashaUserId_()) return showAccessDenied_(message.chat.id);
+  const remixer = getRemixer_(data.telegram_id);
+  if (!remixer) return sendPlatformText_(message.chat.id, 'حساب Pasha دیگر پیدا نشد.');
+  remixer.status = 'inactive';
+  remixer.permissions_json = '[]';
+  saveRecord_('Remixers', remixer);
+  logActivity_(ownerId, 'pasha', 'deactivate', data.telegram_id, 'ok', {});
+  clearSession_(ownerId);
+  notifyUserPanelChanged_(data.telegram_id, 'دسترسی پنل Pasha غیرفعال شد؛ ریمیکس‌ها و کانال مشترک حفظ شده‌اند.');
+  return sendPlatformText_(message.chat.id, '✅ دسترسی پنل Pasha غیرفعال شد؛ داده‌ها و آرشیو مشترک دست‌نخورده ماندند.', ownerKeyboard_());
 }
 
 function handleOwnerAddRemixerInput_(message, session) {

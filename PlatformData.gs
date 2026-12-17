@@ -206,18 +206,29 @@ function remixerPermissions_(remixer) {
   return Array.isArray(permissions) ? permissions.filter(function (code) { return Boolean(PERMISSION_LABELS_[code]); }) : [];
 }
 
+function getPashaUserId_() {
+  return String(getSetting_('PASHA_USER_ID') || '').trim();
+}
+
+function isPashaUser_(userId) {
+  const pashaId = getPashaUserId_();
+  return Boolean(pashaId) && String(userId) === pashaId && !isOwner_(userId);
+}
+
 function remixerIsActive_(remixer) {
   return Boolean(remixer)
+    && isPashaUser_(remixer.telegram_id)
     && String(remixer.status || '').toLowerCase() === 'active'
     && isFuture_(remixer.expires_at);
 }
 
 function hasPermission_(userId, permissionCode) {
   if (isOwner_(userId)) return true;
+  if (!isPashaUser_(userId)) return false;
   const remixer = getRemixer_(userId);
   if (!remixerIsActive_(remixer)) return false;
-  const permissions = remixerPermissions_(remixer);
-  return permissions.indexOf('P12') !== -1 || permissions.indexOf(permissionCode) !== -1;
+  // This bot has one dedicated Pasha account, not a general permission marketplace.
+  return ['P1', 'P6', 'P8'].indexOf(String(permissionCode)) !== -1;
 }
 
 function requirePermission_(userId, permissionCode) {
@@ -229,11 +240,13 @@ function requirePermission_(userId, permissionCode) {
 function canAccessChannel_(userId, channel) {
   if (!channel) return false;
   if (isOwner_(userId)) return true;
-  if (String(channel.owner_id) === String(userId)) return remixerIsActive_(getRemixer_(userId));
-  const remixer = getRemixer_(userId);
-  if (!remixerIsActive_(remixer)) return false;
-  const ids = parseJson_(remixer.channel_ids_json, []);
-  return Array.isArray(ids) && ids.indexOf(String(channel.channel_id)) !== -1;
+  if (!isPashaUser_(userId) || !hasPermission_(userId, 'P1')) return false;
+  const ownerId = String(getOwnerId_() || '');
+  const pashaId = getPashaUserId_();
+  const settings = parseJson_(channel.settings_json, {});
+  return String(channel.owner_id || '') === ownerId
+    || String(channel.owner_id || '') === pashaId
+    || settings.pasha_shared === true;
 }
 
 function ownsChannel_(userId, channel) {
@@ -243,6 +256,28 @@ function ownsChannel_(userId, channel) {
 function canManageChannel_(userId, channel) {
   if (isOwner_(userId)) return Boolean(channel);
   return hasPermission_(userId, 'P2') && ownsChannel_(userId, channel);
+}
+
+function canManageMembershipChannel_(userId, channel) {
+  if (!channel) return false;
+  if (isOwner_(userId)) return true;
+  if (!hasPermission_(userId, 'P8') || !canAccessChannel_(userId, channel)) return false;
+  const channelOwnerId = String(channel.owner_id || '');
+  return channelOwnerId === String(getOwnerId_() || '') || channelOwnerId === getPashaUserId_();
+}
+
+function canManageRemix_(userId, remix) {
+  if (!remix) return false;
+  if (isOwner_(userId)) return true;
+  if (!hasPermission_(userId, 'P1')) return false;
+  const channel = getRecord_('Channels', String(remix.channel_id || ''));
+  if (!channel || String(channel.status || '') !== 'active' || !canAccessChannel_(userId, channel)) return false;
+  const remixOwnerId = String(remix.owner_id || '');
+  const ownerId = String(getOwnerId_() || '');
+  const pashaId = getPashaUserId_();
+  const channelOwnerId = String(channel.owner_id || '');
+  return remixOwnerId === ownerId || remixOwnerId === pashaId
+    || (!remixOwnerId && (channelOwnerId === ownerId || channelOwnerId === pashaId));
 }
 
 function listAccessibleChannels_(userId) {

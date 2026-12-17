@@ -29,43 +29,46 @@ function ownerDashboard_(chatId, userId) {
 
 function ownerRemixerMenu_(chatId, userId) {
   if (!isOwner_(userId)) return showAccessDenied_(chatId);
-  sendPlatformText_(chatId, '🧑‍💼 مدیریت ریمیکسرها و نقش‌ها', replyKeyboard_([
-    ['➕ افزودن ریمیکسر', '📋 فهرست ریمیکسرها'],
-    ['🔐 مدیریت دسترسی‌ها', '⛔ غیرفعال‌سازی ریمیکسر'],
-    ['🎭 ساخت نقش', '🏠 منوی اصلی']
+  sendPlatformText_(chatId, '🧑‍🎤 مدیریت حساب اختصاصی Pasha', replyKeyboard_([
+    ['🧑‍🎤 تنظیم Pasha', '📋 وضعیت Pasha'],
+    ['⛔ غیرفعال‌سازی Pasha'],
+    ['🏠 منوی اصلی']
   ]));
 }
 
 function startAddRemixer_(chatId, userId) {
+  return startConfigurePasha_(chatId, userId);
+}
+
+function startConfigurePasha_(chatId, userId) {
   if (!isOwner_(userId)) return showAccessDenied_(chatId);
-  saveSession_(userId, 'owner_add_remixer', 'telegram_id', {});
-  sendPlatformText_(chatId, 'آیدی عددی تلگرام ریمیکسر را وارد کنید. شناسهٔ مالک اصلی قابل ثبت نیست.');
+  saveSession_(userId, 'owner_configure_pasha', 'telegram_id', {});
+  sendPlatformText_(chatId, 'آیدی عددی تلگرام Pasha را وارد کنید. Pasha باید پیش‌تر /start را در این ربات زده باشد؛ دسترسی این حساب به همین یک کانال‌/آرشیو مشترک محدود می‌شود.');
+}
+
+function showPashaStatus_(chatId, userId) {
+  if (!isOwner_(userId)) return showAccessDenied_(chatId);
+  const pashaId = getPashaUserId_();
+  const remixer = pashaId ? getRemixer_(pashaId) : null;
+  const channels = pashaId ? listAccessibleChannels_(pashaId) : [];
+  const text = pashaId && remixer
+    ? 'حساب Pasha\nشناسه: ' + pashaId + '\nوضعیت: ' + (remixerIsActive_(remixer) ? 'فعال' : 'غیرفعال') + '\nکانال‌های مشترک: ' + channels.length + '\nدسترسی‌ها: مدیریت ریمیکس، آمار، عضویت اجباری'
+    : 'حساب اختصاصی Pasha هنوز تنظیم نشده است.';
+  return sendPlatformText_(chatId, text, ownerKeyboard_());
 }
 
 function listRemixers_(chatId, userId) {
-  if (!isOwner_(userId)) return showAccessDenied_(chatId);
-  const rows = listRecords_('Remixers').slice(-60).reverse();
-  const text = rows.length ? rows.map(function (remixer) {
-    const permissions = remixerPermissions_(remixer);
-    const expiry = asDate_(remixer.expires_at);
-    return '• ' + (remixer.display_name || remixer.telegram_id) + ' — ' + remixer.telegram_id +
-      ' — ' + (remixerIsActive_(remixer) ? 'فعال' : 'غیرفعال/منقضی') +
-      ' — مجوزها: ' + (permissions.join(', ') || 'ندارد') +
-      (expiry ? ' — تا ' + expiry.toLocaleDateString() : '');
-  }).join('\n') : 'ریمیکسری ثبت نشده است.';
-  sendPlatformText_(chatId, text, ownerKeyboard_());
+  return showPashaStatus_(chatId, userId);
 }
 
 function startCreateRole_(chatId, userId) {
   if (!isOwner_(userId)) return showAccessDenied_(chatId);
-  saveSession_(userId, 'owner_create_role', 'name', { permissions: [] });
-  sendPlatformText_(chatId, 'نام نقش سفارشی را وارد کنید.');
+  return sendPlatformText_(chatId, 'نقش‌های چندریماکسر در این ربات غیرفعال‌اند؛ فقط حساب اختصاصی Pasha قابل تنظیم است.', ownerKeyboard_());
 }
 
 function startPermissionEdit_(chatId, userId) {
   if (!isOwner_(userId)) return showAccessDenied_(chatId);
-  saveSession_(userId, 'owner_edit_permissions', 'telegram_id', {});
-  sendPlatformText_(chatId, 'آیدی عددی ریمیکسری را که می‌خواهید مجوزهایش را تغییر دهید وارد کنید.');
+  return showPashaStatus_(chatId, userId);
 }
 
 function permissionKeyboard_(selected, includeSave) {
@@ -84,9 +87,18 @@ function permissionKeyboard_(selected, includeSave) {
 }
 
 function startDisableRemixer_(chatId, userId) {
+  return startDisablePasha_(chatId, userId);
+}
+
+function startDisablePasha_(chatId, userId) {
   if (!isOwner_(userId)) return showAccessDenied_(chatId);
-  saveSession_(userId, 'owner_disable_remixer', 'telegram_id', {});
-  sendPlatformText_(chatId, 'آیدی عددی ریمیکسری را که می‌خواهید غیرفعال کنید وارد کنید. پیش از اجرا، مرحلهٔ تأیید نمایش داده می‌شود.');
+  const pashaId = getPashaUserId_();
+  const remixer = pashaId && getRemixer_(pashaId);
+  if (!pashaId || !remixer || String(remixer.status) !== 'active') return sendPlatformText_(chatId, 'حساب فعال Pasha برای غیرفعال‌سازی وجود ندارد.', ownerKeyboard_());
+  saveSession_(userId, 'owner_disable_pasha', 'confirm', { telegram_id: pashaId, display_name: remixer.display_name || 'Pasha' });
+  return sendPlatformText_(chatId, 'دسترسی پنل Pasha (' + pashaId + ') غیرفعال شود؟ ریمیکس‌ها، کانال مشترک و سوابق حفظ می‌شوند.', replyKeyboard_([
+    ['✅ تأیید غیرفعال‌سازی Pasha'], ['❌ لغو عملیات']
+  ]));
 }
 
 function channelManagementMenu_(chatId, userId) {
@@ -148,6 +160,7 @@ function remixManagementMenu_(chatId, userId) {
   if (!isOwner_(userId) && !hasPermission_(userId, 'P1')) return showAccessDenied_(chatId);
   sendPlatformText_(chatId, '🎵 مدیریت ریمیکس‌ها', replyKeyboard_([
     ['➕ آپلود ریمیکس جدید', '📋 ریمیکس‌های من'],
+    ['📥 واردکردن با فوروارد'],
     ['🗑 حذف ریمیکس'],
     ['📅 زمان‌بندی انتشار'],
     ['🏠 منوی اصلی']
@@ -209,27 +222,26 @@ function showRemixerUsers_(chatId, userId) {
 function showPlatformStats_(chatId, userId) {
   if (!isOwner_(userId) && !hasPermission_(userId, 'P6')) return showAccessDenied_(chatId);
   const isOwner = isOwner_(userId);
-  const remixes = listRecords_('Remixes').filter(function (remix) {
-    return isOwner || String(remix.owner_id) === String(userId);
-  });
+  const remixes = manageableRemixes_(userId);
   const remixIds = {};
   remixes.forEach(function (remix) { remixIds[String(remix.remix_id)] = true; });
   const downloads = listRecords_('Downloads').filter(function (download) {
     return remixIds[String(download.remix_id)] && download.status === 'sent';
   });
-  const channels = listRecords_('Channels').filter(function (channel) {
-    return isOwner ? channel.status === 'active' : String(channel.owner_id) === String(userId) && channel.status === 'active';
-  });
-  const users = isOwner ? listRecords_('Users').filter(function (user) { return user.status === 'active'; }).length :
-    Object.keys(downloads.reduce(function (seen, row) { seen[String(row.user_id)] = true; return seen; }, {})).length;
+  let requests = [];
+  try {
+    requests = listRecords_('DownloadRequests').filter(function (request) { return remixIds[String(request.remix_id)]; });
+  } catch (error) {
+    logError_('showPlatformStats_download_requests', error, '');
+  }
+  const channels = listAccessibleChannels_(userId);
   const published = remixes.filter(function (remix) { return remix.status === 'published'; }).length;
-  const title = isOwner ? '📈 آمار سراسری' : '📈 آمار کانال‌ها و ریمیکس‌های شما';
   const text = [
-    title,
+    isOwner ? '📈 آمار آرشیو مشترک Remix Pasha' : '📈 آمار کانال‌ها و ریمیکس‌های مشترک',
     'کانال‌های فعال: ' + channels.length,
     'ریمیکس‌ها: ' + remixes.length + ' (منتشرشده: ' + published + ')',
-    'دانلودهای موفق: ' + downloads.length,
-    (isOwner ? 'کاربران فعال: ' : 'کاربران یکتای مرتبط: ') + users
+    'درخواست‌های دانلود: ' + requests.length,
+    'دانلودهای موفق: ' + downloads.length
   ].join('\n');
   sendPlatformText_(chatId, text, isOwner ? ownerKeyboard_() : remixerKeyboard_(userId));
 }

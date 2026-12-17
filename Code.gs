@@ -32,7 +32,9 @@ const SCHEMAS_ = Object.freeze([
   { name: 'Remixers', headers: ['telegram_id', 'display_name', 'title', 'plan', 'permissions_json', 'channel_ids_json', 'status', 'starts_at', 'expires_at', 'created_at', 'created_by'] },
   { name: 'Roles', headers: ['role_id', 'name', 'permissions_json', 'created_at', 'created_by'] },
   { name: 'Channels', headers: ['channel_id', 'owner_id', 'display_name', 'description', 'status', 'settings_json', 'created_at', 'updated_at'] },
-  { name: 'Remixes', headers: ['remix_id', 'owner_id', 'channel_id', 'title', 'artist', 'remixer_name', 'description', 'hashtags', 'instagram_url', 'remixer_telegram', 'additional_links_json', 'cover_file_id', 'video_file_id', 'audio_file_id', 'audio_file_name', 'audio_duration', 'demo_file_id', 'demo_mode', 'ad_id', 'access_level', 'status', 'channel_message_id', 'created_at', 'published_at', 'downloads_total', 'video_url', 'published_media_type', 'demo_message_id', 'demo_media_type'] },
+  { name: 'Remixes', headers: ['remix_id', 'owner_id', 'channel_id', 'title', 'artist', 'remixer_name', 'description', 'hashtags', 'instagram_url', 'remixer_telegram', 'additional_links_json', 'cover_file_id', 'video_file_id', 'audio_file_id', 'audio_file_name', 'audio_duration', 'demo_file_id', 'demo_mode', 'ad_id', 'access_level', 'status', 'channel_message_id', 'created_at', 'published_at', 'downloads_total', 'video_url', 'published_media_type', 'demo_message_id', 'demo_media_type', 'audio_media_type', 'audio_post_mode', 'created_by', 'updated_at', 'updated_by', 'public_code'] },
+  { name: 'DownloadRequests', headers: ['request_id', 'remix_id', 'user_id', 'channel_id', 'requested_at', 'status', 'source', 'reason'] },
+
   { name: 'Artists', headers: ['artist_id', 'owner_id', 'name', 'normalized_name', 'created_by', 'created_at', 'updated_at'] },
   { name: 'VIPPlans', headers: ['plan_id', 'name', 'price', 'currency', 'duration_days', 'features_json', 'active', 'created_at', 'owner_id'] },
   { name: 'VIPSubscriptions', headers: ['subscription_id', 'user_id', 'plan_id', 'starts_at', 'expires_at', 'status', 'created_by', 'payment_id', 'created_at', 'owner_id'] },
@@ -40,7 +42,7 @@ const SCHEMAS_ = Object.freeze([
   { name: 'Ads', headers: ['ad_id', 'owner_id', 'title', 'text', 'media_type', 'media_file_id', 'target_url', 'button_text', 'starts_at', 'ends_at', 'target_group', 'placement', 'status', 'views', 'clicks', 'created_at'] },
   { name: 'Downloads', headers: ['download_id', 'user_id', 'remix_id', 'channel_id', 'requested_at', 'status', 'source'] },
   { name: 'Favorites', headers: ['favorite_id', 'user_id', 'remix_id', 'created_at'] },
-  { name: 'MembershipChannels', headers: ['membership_id', 'owner_id', 'scope_type', 'scope_id', 'channel_id', 'label', 'invite_url', 'status', 'created_at'] },
+  { name: 'MembershipChannels', headers: ['membership_id', 'owner_id', 'scope_type', 'scope_id', 'channel_id', 'label', 'invite_url', 'status', 'created_at', 'updated_at'] },
   { name: 'Sessions', headers: ['telegram_id', 'state', 'step', 'data_json', 'updated_at', 'expires_at'] },
   { name: 'BroadcastQueue', headers: ['job_id', 'owner_id', 'kind', 'text', 'file_id', 'channel_id', 'message_id', 'remix_id', 'target_group', 'status', 'cursor', 'success_count', 'failure_count', 'created_at', 'updated_at', 'created_by', 'demo_message_id'] },
   { name: 'PublishQueue', headers: ['job_id', 'remix_id', 'scheduled_at', 'status', 'created_at', 'created_by'] },
@@ -93,6 +95,8 @@ function setupProject() {
     }
     ensureSchemas_(spreadsheet);
     ensureDefaultSetting_(spreadsheet, 'OWNER_ID', '');
+    ensureDefaultSetting_(spreadsheet, 'PASHA_USER_ID', '');
+    ensureDefaultSetting_(spreadsheet, 'NEXT_REMIX_PUBLIC_CODE', '1');
     ensureDefaultSetting_(spreadsheet, 'DEFAULT_LANGUAGE', 'fa');
     ensureDefaultSetting_(spreadsheet, 'VIP_PAYMENT_INFO', 'برای پرداخت دستی، لطفاً با پشتیبانی تماس بگیرید.');
     ensureDefaultSetting_(spreadsheet, 'PUBLIC_CHANNELS_TEXT', '');

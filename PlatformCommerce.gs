@@ -330,22 +330,26 @@ function handleManualVipInput_(message, session) {
 
 function membershipManagementMenu_(chatId, userId) {
   if (!isOwner_(userId) && !hasPermission_(userId, 'P8')) return showAccessDenied_(chatId);
-  const rows = [];
-  if (isOwner_(userId)) rows.push(['➕ عضویت سراسری']);
-  rows.push(['➕ عضویت برای کانال'], ['📋 فهرست عضویت اجباری', '🗑 حذف عضویت'], ['🏠 منوی اصلی']);
-  sendPlatformText_(chatId, '🛡 مدیریت عضویت اجباری', replyKeyboard_(rows));
+  return sendPlatformText_(chatId, '🛡 فهرست مشترک عضویت اجباری برای کانال‌های آرشیو', replyKeyboard_([
+    ['➕ افزودن عضویت اجباری'],
+    ['📋 فهرست عضویت اجباری', '✏️ ویرایش عضویت'],
+    ['🗑 حذف عضویت'],
+    ['🏠 منوی اصلی']
+  ]));
 }
 
 function startAddMembershipChannel_(chatId, userId, scopeType) {
   if (!isOwner_(userId) && !hasPermission_(userId, 'P8')) return showAccessDenied_(chatId);
-  const scope = scopeType || 'global';
-  if (scope === 'global' && !isOwner_(userId)) return showAccessDenied_(chatId);
-  if (scope === 'channel') {
-    saveSession_(userId, 'add_membership', 'scope_channel_id', { scope_type: 'channel' });
-    return sendPlatformText_(chatId, 'شناسهٔ کانال مقصد را که این قانون باید برای موزیک‌هایش فعال باشد وارد کنید.');
-  }
-  saveSession_(userId, 'add_membership', 'channel_id', { scope_type: 'global', scope_id: '*' });
-  sendPlatformText_(chatId, 'شناسهٔ کانال عضویت اجباری را وارد کنید. ربات باید مدیر کانال باشد تا بتواند عضویت را بررسی کند.');
+  if (scopeType === 'global') return sendPlatformText_(chatId, 'قانون عضویت در این ربات فقط برای کانال مشخص‌شده ثبت می‌شود تا فهرست سازنده و Pasha مشترک بماند.');
+  const channels = listAccessibleChannels_(userId).filter(function (channel) {
+    return channel.status === 'active' && canManageMembershipChannel_(userId, channel);
+  });
+  if (!channels.length) return sendPlatformText_(chatId, 'ابتدا سازنده باید یک کانال فعال را متصل کند.');
+  const choices = channels.map(function (channel) {
+    return { id: String(channel.channel_id), label: '📢 ' + String(channel.display_name || channel.channel_id) + ' — ' + String(channel.channel_id) };
+  });
+  saveSession_(userId, 'add_membership', 'channel_choice', { scope_type: 'channel', choices: choices });
+  return sendPlatformText_(chatId, 'این قانون برای ریمیکس‌های کدام کانال فعال باشد؟', replyKeyboard_(choices.map(function (item) { return [item.label]; }).concat([['🏠 منوی اصلی', '❌ لغو عملیات']])));
 }
 
 function handleMembershipInput_(message, session) {
@@ -353,17 +357,35 @@ function handleMembershipInput_(message, session) {
   if (!isOwner_(actorId) && !hasPermission_(actorId, 'P8')) return showAccessDenied_(message.chat.id);
   const data = session.data || {};
   const text = String(message.text || '').trim();
-  if (data.scope_type === 'global' && !isOwner_(actorId)) return showAccessDenied_(message.chat.id);
-  if (session.step === 'scope_channel_id') {
-    const channel = getRecord_('Channels', text);
-    if (!channel || channel.status !== 'active' || !ownsChannel_(actorId, channel)) {
-      return sendPlatformText_(message.chat.id, 'کانال مقصد پیدا نشد، غیرفعال است یا متعلق به tenant دیگری است. شناسهٔ یکی از کانال‌های فعال و متعلق به خودتان را وارد کنید.');
+  if (data.scope_type === 'global') return showAccessDenied_(message.chat.id);
+
+  if (session.step === 'channel_choice') {
+    const choice = (data.choices || []).filter(function (item) { return item.label === text; })[0];
+    const channel = choice && getRecord_('Channels', choice.id);
+    if (!channel || channel.status !== 'active' || !canManageMembershipChannel_(actorId, channel)) {
+      return sendPlatformText_(message.chat.id, 'یک کانال فعال از فهرست مشترک را انتخاب کنید.');
     }
+    data.scope_type = 'channel';
     data.scope_id = String(channel.channel_id);
     saveSession_(actorId, 'add_membership', 'channel_id', data);
-    return sendPlatformText_(message.chat.id, 'حالا شناسهٔ کانال عضویت اجباری را وارد کنید. ربات باید مدیر آن باشد.');
+    return sendPlatformText_(message.chat.id, 'حالا شناسهٔ کانالی را وارد کنید که کاربران باید عضو آن شوند. ربات باید در آن کانال مدیر باشد.');
   }
+
+  // Continue legacy in-flight setup sessions, but validate against the shared channel scope.
+  if (session.step === 'scope_channel_id') {
+    const channel = getRecord_('Channels', text);
+    if (!channel || channel.status !== 'active' || !canManageMembershipChannel_(actorId, channel)) {
+      return sendPlatformText_(message.chat.id, 'کانال مقصد پیدا نشد یا در آرشیو عضویت قابل‌مدیریت نیست.');
+    }
+    data.scope_type = 'channel';
+    data.scope_id = String(channel.channel_id);
+    saveSession_(actorId, 'add_membership', 'channel_id', data);
+    return sendPlatformText_(message.chat.id, 'حالا شناسهٔ کانالی را وارد کنید که کاربران باید عضو آن شوند. ربات باید در آن کانال مدیر باشد.');
+  }
+
   if (session.step === 'channel_id') {
+    const targetChannel = getRecord_('Channels', String(data.scope_id || ''));
+    if (data.scope_type !== 'channel' || !targetChannel || !canManageMembershipChannel_(actorId, targetChannel)) return showAccessDenied_(message.chat.id);
     try {
       const chat = telegramRequest_('getChat', { chat_id: text });
       if (chat.type !== 'channel') throw new Error('شناسه باید متعلق به کانال باشد.');
@@ -373,53 +395,133 @@ function handleMembershipInput_(message, session) {
       data.channel_id = String(chat.id);
       data.telegram_title = chat.title || '';
       saveSession_(actorId, 'add_membership', 'invite_url', data);
-      return sendPlatformText_(message.chat.id, 'لینک عضویت عمومی یا دعوت خصوصی را وارد کنید. برای حذف دکمهٔ عضویت، «⏭ رد کردن» را بزنید.', sessionKeyboard_({ state: 'add_membership', step: 'invite_url' }));
+      return sendPlatformText_(message.chat.id, 'لینک عضویت عمومی یا دعوت خصوصی را وارد کنید. برای حذف دکمهٔ عضویت «⏭ رد کردن» را بزنید.', sessionKeyboard_({ state: 'add_membership', step: 'invite_url' }));
     } catch (error) {
       return sendPlatformText_(message.chat.id, 'بررسی کانال ناموفق بود: ' + safeErrorMessage_(error));
     }
   }
+
   if (session.step === 'invite_url') {
     if (text !== '⏭ رد کردن' && text && !/^https:\/\//i.test(text)) return sendPlatformText_(message.chat.id, 'لینک باید با https:// شروع شود یا رد کنید.');
     data.invite_url = text === '⏭ رد کردن' ? '' : text;
     saveSession_(actorId, 'add_membership', 'label', data);
     return sendPlatformText_(message.chat.id, 'نام نمایشی کانال را وارد کنید یا رد کنید.', sessionKeyboard_({ state: 'add_membership', step: 'label' }));
   }
+
   if (session.step === 'label') {
+    const targetChannel = getRecord_('Channels', String(data.scope_id || ''));
+    if (!targetChannel || targetChannel.status !== 'active' || !canManageMembershipChannel_(actorId, targetChannel)) return showAccessDenied_(message.chat.id);
+    const ownerId = String(targetChannel.owner_id || getOwnerId_() || '');
     const record = {
-      membership_id: newId_(), owner_id: actorId,
-      scope_type: data.scope_type, scope_id: data.scope_type === 'global' ? '*' : String(data.scope_id || data.channel_id),
+      membership_id: newId_(), owner_id: ownerId,
+      scope_type: 'channel', scope_id: String(targetChannel.channel_id),
       channel_id: String(data.channel_id), label: text === '⏭ رد کردن' || !text ? data.telegram_title : text,
-      invite_url: data.invite_url || '', status: 'active', created_at: new Date()
+      invite_url: data.invite_url || '', status: 'active', created_at: new Date(), updated_at: new Date()
     };
     appendRecord_('MembershipChannels', record);
-    logActivity_(actorId, 'membership', 'add_channel', record.channel_id, 'ok', { scope_type: record.scope_type, scope_id: record.scope_id });
+    logActivity_(actorId, 'membership', 'add_channel', record.channel_id, 'ok', { scope_type: record.scope_type, scope_id: record.scope_id, shared_owner_id: ownerId });
     clearSession_(actorId);
-    return sendPlatformText_(message.chat.id, '✅ کانال عضویت اجباری ثبت شد.', isOwner_(actorId) ? ownerKeyboard_() : remixerKeyboard_(actorId));
+    return sendPlatformText_(message.chat.id, '✅ کانال عضویت اجباری به فهرست مشترک اضافه شد.', isOwner_(actorId) ? ownerKeyboard_() : remixerKeyboard_(actorId));
   }
+}
+
+function canManageMembership_(userId, item) {
+  if (!item) return false;
+  if (isOwner_(userId)) return true;
+  if (!hasPermission_(userId, 'P8') || String(item.scope_type) !== 'channel') return false;
+  const channel = getRecord_('Channels', String(item.scope_id || ''));
+  return Boolean(channel && canManageMembershipChannel_(userId, channel));
 }
 
 function listMembershipChannels_(chatId, userId) {
   if (!isOwner_(userId) && !hasPermission_(userId, 'P8')) return showAccessDenied_(chatId);
   const rows = listRecords_('MembershipChannels').filter(function (item) {
-    return isOwner_(userId) || String(item.owner_id) === String(userId);
+    return canManageMembership_(userId, item);
   });
   const text = rows.length ? rows.map(function (item) {
-    return '• ' + item.label + ' — ' + item.channel_id + ' — ' + item.scope_type + ' — ' + item.status + ' — ' + item.membership_id;
-  }).join('\n') : 'کانال عضویت اجباری ثبت نشده است.';
-  sendPlatformText_(chatId, text, isOwner_(userId) ? ownerKeyboard_() : remixerKeyboard_(userId));
+    const scope = getRecord_('Channels', String(item.scope_id));
+    return '• ' + (item.label || item.channel_id) + ' — برای: ' + (scope && scope.display_name || item.scope_id) +
+      ' — ' + item.channel_id + ' — ' + item.status + ' — ' + item.membership_id;
+  }).join('\n') : 'کانال عضویت اجباری مشترکی ثبت نشده است.';
+  return sendPlatformText_(chatId, text, isOwner_(userId) ? ownerKeyboard_() : remixerKeyboard_(userId));
+}
+
+function startEditMembership_(chatId, userId) {
+  if (!isOwner_(userId) && !hasPermission_(userId, 'P8')) return showAccessDenied_(chatId);
+  const rows = listRecords_('MembershipChannels').filter(function (item) {
+    return item.status === 'active' && canManageMembership_(userId, item);
+  });
+  if (!rows.length) return sendPlatformText_(chatId, 'قانون عضویت فعالی برای ویرایش وجود ندارد.');
+  const choices = rows.map(function (item) {
+    return { id: String(item.membership_id), label: '✏️ ' + String(item.label || item.channel_id) + ' — ' + String(item.membership_id) };
+  });
+  saveSession_(userId, 'edit_membership', 'choice', { choices: choices });
+  return sendPlatformText_(chatId, 'قانون مشترکی را برای ویرایش انتخاب کنید.', replyKeyboard_(choices.map(function (item) { return [item.label]; }).concat([['🏠 منوی اصلی', '❌ لغو عملیات']])));
+}
+
+function handleEditMembershipInput_(message, session) {
+  const actorId = String(message.from.id);
+  const chatId = message.chat.id;
+  if (!isOwner_(actorId) && !hasPermission_(actorId, 'P8')) return showAccessDenied_(chatId);
+  const data = session.data || {};
+  const text = String(message.text || '').trim();
+
+  if (session.step === 'choice') {
+    const choice = (data.choices || []).filter(function (item) { return item.label === text; })[0];
+    const record = choice && getRecord_('MembershipChannels', choice.id);
+    if (!record || record.status !== 'active' || !canManageMembership_(actorId, record)) return showAccessDenied_(chatId);
+    data.membership_id = String(record.membership_id);
+    saveSession_(actorId, 'edit_membership', 'field', data);
+    return sendPlatformText_(chatId, 'کدام بخش قانون عضویت را می‌خواهید ویرایش کنید؟', replyKeyboard_([
+      ['✏️ نام نمایشی', '🔗 لینک عضویت'], ['🏠 منوی اصلی', '❌ لغو عملیات']
+    ]));
+  }
+
+  if (session.step === 'field') {
+    const fields = { '✏️ نام نمایشی': 'label', '🔗 لینک عضویت': 'invite_url' };
+    if (!fields[text]) return sendPlatformText_(chatId, 'یکی از دو فیلد را با دکمه انتخاب کنید.');
+    data.field = fields[text];
+    const record = getRecord_('MembershipChannels', data.membership_id);
+    if (!record || !canManageMembership_(actorId, record)) return showAccessDenied_(chatId);
+    saveSession_(actorId, 'edit_membership', 'value', data);
+    const current = data.field === 'label' ? record.label : record.invite_url;
+    const prompt = data.field === 'label'
+      ? 'نام جدید را وارد کنید. مقدار فعلی: ' + (current || '—')
+      : 'لینک HTTPS جدید را وارد کنید؛ برای حذف لینک /clear بفرستید. مقدار فعلی: ' + (current || '—');
+    return sendPlatformText_(chatId, prompt);
+  }
+
+  if (session.step === 'value') {
+    const record = getRecord_('MembershipChannels', data.membership_id);
+    if (!record || !canManageMembership_(actorId, record)) return showAccessDenied_(chatId);
+    if (data.field === 'label') {
+      if (!text || text === '/clear') return sendPlatformText_(chatId, 'نام نمایشی نمی‌تواند خالی باشد.');
+      record.label = text;
+    } else if (data.field === 'invite_url') {
+      if (text !== '/clear' && !/^https:\/\//i.test(text)) return sendPlatformText_(chatId, 'لینک باید با https:// شروع شود یا /clear بفرستید.');
+      record.invite_url = text === '/clear' ? '' : text;
+    } else {
+      return showAccessDenied_(chatId);
+    }
+    record.updated_at = new Date();
+    saveRecord_('MembershipChannels', record);
+    logActivity_(actorId, 'membership', 'edit', record.membership_id, 'ok', { field: data.field });
+    clearSession_(actorId);
+    return sendPlatformText_(chatId, '✅ قانون عضویت مشترک به‌روزرسانی شد.', isOwner_(actorId) ? ownerKeyboard_() : remixerKeyboard_(actorId));
+  }
 }
 
 function startRemoveMembership_(chatId, userId) {
   if (!isOwner_(userId) && !hasPermission_(userId, 'P8')) return showAccessDenied_(chatId);
   const rows = listRecords_('MembershipChannels').filter(function (item) {
-    return item.status === 'active' && (isOwner_(userId) || String(item.owner_id) === String(userId));
+    return item.status === 'active' && canManageMembership_(userId, item);
   });
-  if (!rows.length) return sendPlatformText_(chatId, 'قانون عضویت فعالی برای غیرفعال‌سازی ندارید.');
+  if (!rows.length) return sendPlatformText_(chatId, 'قانون عضویت فعالی برای حذف وجود ندارد.');
   const choices = rows.map(function (item) {
-    return { id: String(item.membership_id), label: '🛡 ' + String(item.label || item.channel_id) + ' — ' + item.scope_type + ' — ' + item.membership_id };
+    return { id: String(item.membership_id), label: '🛡 ' + String(item.label || item.channel_id) + ' — ' + item.membership_id };
   });
   saveSession_(userId, 'remove_membership', 'choice', { choices: choices });
-  sendPlatformText_(chatId, 'قانون عضویت را انتخاب کنید. برای جلوگیری از تغییر ناخواسته، مرحلهٔ تأیید نمایش داده می‌شود.', replyKeyboard_(choices.map(function (item) { return [item.label]; }).concat([['🏠 منوی اصلی', '❌ لغو عملیات']])));
+  return sendPlatformText_(chatId, 'قانون عضویت مشترکی را برای حذف انتخاب کنید؛ تأیید نهایی نمایش داده می‌شود.', replyKeyboard_(choices.map(function (item) { return [item.label]; }).concat([['🏠 منوی اصلی', '❌ لغو عملیات']])));
 }
 
 function handleRemoveMembershipInput_(message, session) {
@@ -431,22 +533,23 @@ function handleRemoveMembershipInput_(message, session) {
     const choice = (data.choices || []).filter(function (item) { return item.label === text; })[0];
     if (!choice) return sendPlatformText_(message.chat.id, 'یک قانون از فهرست انتخاب کنید.');
     const record = getRecord_('MembershipChannels', choice.id);
-    if (!record || record.status !== 'active' || (!isOwner_(actorId) && String(record.owner_id) !== actorId)) return showAccessDenied_(message.chat.id);
+    if (!record || record.status !== 'active' || !canManageMembership_(actorId, record)) return showAccessDenied_(message.chat.id);
     data.membership_id = choice.id;
     data.label = record.label || record.channel_id;
     saveSession_(actorId, 'remove_membership', 'confirm', data);
-    return sendPlatformText_(message.chat.id, 'قانون عضویت «' + data.label + '» غیرفعال شود؟ کاربران پس از آن برای این قانون بررسی نمی‌شوند.', replyKeyboard_([
-      ['✅ تأیید غیرفعال‌سازی'], ['❌ لغو عملیات']
+    return sendPlatformText_(message.chat.id, 'قانون عضویت «' + data.label + '» حذف شود؟ به‌صورت امن غیرفعال خواهد شد و از این پس بررسی نمی‌شود.', replyKeyboard_([
+      ['✅ تأیید حذف عضویت'], ['❌ لغو عملیات']
     ]));
   }
   if (session.step === 'confirm') {
-    if (text !== '✅ تأیید غیرفعال‌سازی') return sendPlatformText_(message.chat.id, 'برای ادامه «✅ تأیید غیرفعال‌سازی» را بزنید یا /cancel کنید.');
+    if (text !== '✅ تأیید حذف عضویت') return sendPlatformText_(message.chat.id, 'برای ادامه «✅ تأیید حذف عضویت» را بزنید یا /cancel کنید.');
     const record = getRecord_('MembershipChannels', data.membership_id);
-    if (!record || (!isOwner_(actorId) && String(record.owner_id) !== actorId)) return showAccessDenied_(message.chat.id);
+    if (!record || record.status !== 'active' || !canManageMembership_(actorId, record)) return showAccessDenied_(message.chat.id);
     record.status = 'inactive';
+    record.updated_at = new Date();
     saveRecord_('MembershipChannels', record);
     logActivity_(actorId, 'membership', 'deactivate', record.membership_id, 'ok', { channel_id: record.channel_id });
     clearSession_(actorId);
-    return sendPlatformText_(message.chat.id, '✅ قانون عضویت غیرفعال شد.', isOwner_(actorId) ? ownerKeyboard_() : remixerKeyboard_(actorId));
+    return sendPlatformText_(message.chat.id, '✅ قانون عضویت از فهرست فعال حذف شد.', isOwner_(actorId) ? ownerKeyboard_() : remixerKeyboard_(actorId));
   }
 }

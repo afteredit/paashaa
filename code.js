@@ -32,7 +32,9 @@ const SCHEMAS_ = Object.freeze([
   { name: 'Remixers', headers: ['telegram_id', 'display_name', 'title', 'plan', 'permissions_json', 'channel_ids_json', 'status', 'starts_at', 'expires_at', 'created_at', 'created_by'] },
   { name: 'Roles', headers: ['role_id', 'name', 'permissions_json', 'created_at', 'created_by'] },
   { name: 'Channels', headers: ['channel_id', 'owner_id', 'display_name', 'description', 'status', 'settings_json', 'created_at', 'updated_at'] },
-  { name: 'Remixes', headers: ['remix_id', 'owner_id', 'channel_id', 'title', 'artist', 'remixer_name', 'description', 'hashtags', 'instagram_url', 'remixer_telegram', 'additional_links_json', 'cover_file_id', 'video_file_id', 'audio_file_id', 'audio_file_name', 'audio_duration', 'demo_file_id', 'demo_mode', 'ad_id', 'access_level', 'status', 'channel_message_id', 'created_at', 'published_at', 'downloads_total', 'video_url', 'published_media_type', 'demo_message_id', 'demo_media_type'] },
+  { name: 'Remixes', headers: ['remix_id', 'owner_id', 'channel_id', 'title', 'artist', 'remixer_name', 'description', 'hashtags', 'instagram_url', 'remixer_telegram', 'additional_links_json', 'cover_file_id', 'video_file_id', 'audio_file_id', 'audio_file_name', 'audio_duration', 'demo_file_id', 'demo_mode', 'ad_id', 'access_level', 'status', 'channel_message_id', 'created_at', 'published_at', 'downloads_total', 'video_url', 'published_media_type', 'demo_message_id', 'demo_media_type', 'audio_media_type', 'audio_post_mode', 'created_by', 'updated_at', 'updated_by', 'public_code'] },
+  { name: 'DownloadRequests', headers: ['request_id', 'remix_id', 'user_id', 'channel_id', 'requested_at', 'status', 'source', 'reason'] },
+
   { name: 'Artists', headers: ['artist_id', 'owner_id', 'name', 'normalized_name', 'created_by', 'created_at', 'updated_at'] },
   { name: 'VIPPlans', headers: ['plan_id', 'name', 'price', 'currency', 'duration_days', 'features_json', 'active', 'created_at', 'owner_id'] },
   { name: 'VIPSubscriptions', headers: ['subscription_id', 'user_id', 'plan_id', 'starts_at', 'expires_at', 'status', 'created_by', 'payment_id', 'created_at', 'owner_id'] },
@@ -40,7 +42,7 @@ const SCHEMAS_ = Object.freeze([
   { name: 'Ads', headers: ['ad_id', 'owner_id', 'title', 'text', 'media_type', 'media_file_id', 'target_url', 'button_text', 'starts_at', 'ends_at', 'target_group', 'placement', 'status', 'views', 'clicks', 'created_at'] },
   { name: 'Downloads', headers: ['download_id', 'user_id', 'remix_id', 'channel_id', 'requested_at', 'status', 'source'] },
   { name: 'Favorites', headers: ['favorite_id', 'user_id', 'remix_id', 'created_at'] },
-  { name: 'MembershipChannels', headers: ['membership_id', 'owner_id', 'scope_type', 'scope_id', 'channel_id', 'label', 'invite_url', 'status', 'created_at'] },
+  { name: 'MembershipChannels', headers: ['membership_id', 'owner_id', 'scope_type', 'scope_id', 'channel_id', 'label', 'invite_url', 'status', 'created_at', 'updated_at'] },
   { name: 'Sessions', headers: ['telegram_id', 'state', 'step', 'data_json', 'updated_at', 'expires_at'] },
   { name: 'BroadcastQueue', headers: ['job_id', 'owner_id', 'kind', 'text', 'file_id', 'channel_id', 'message_id', 'remix_id', 'target_group', 'status', 'cursor', 'success_count', 'failure_count', 'created_at', 'updated_at', 'created_by', 'demo_message_id'] },
   { name: 'PublishQueue', headers: ['job_id', 'remix_id', 'scheduled_at', 'status', 'created_at', 'created_by'] },
@@ -93,6 +95,8 @@ function setupProject() {
     }
     ensureSchemas_(spreadsheet);
     ensureDefaultSetting_(spreadsheet, 'OWNER_ID', '');
+    ensureDefaultSetting_(spreadsheet, 'PASHA_USER_ID', '');
+    ensureDefaultSetting_(spreadsheet, 'NEXT_REMIX_PUBLIC_CODE', '1');
     ensureDefaultSetting_(spreadsheet, 'DEFAULT_LANGUAGE', 'fa');
     ensureDefaultSetting_(spreadsheet, 'VIP_PAYMENT_INFO', 'برای پرداخت دستی، لطفاً با پشتیبانی تماس بگیرید.');
     ensureDefaultSetting_(spreadsheet, 'PUBLIC_CHANNELS_TEXT', '');
@@ -916,43 +920,46 @@ function ownerDashboard_(chatId, userId) {
 
 function ownerRemixerMenu_(chatId, userId) {
   if (!isOwner_(userId)) return showAccessDenied_(chatId);
-  sendPlatformText_(chatId, '🧑‍💼 مدیریت ریمیکسرها و نقش‌ها', replyKeyboard_([
-    ['➕ افزودن ریمیکسر', '📋 فهرست ریمیکسرها'],
-    ['🔐 مدیریت دسترسی‌ها', '⛔ غیرفعال‌سازی ریمیکسر'],
-    ['🎭 ساخت نقش', '🏠 منوی اصلی']
+  sendPlatformText_(chatId, '🧑‍🎤 مدیریت حساب اختصاصی Pasha', replyKeyboard_([
+    ['🧑‍🎤 تنظیم Pasha', '📋 وضعیت Pasha'],
+    ['⛔ غیرفعال‌سازی Pasha'],
+    ['🏠 منوی اصلی']
   ]));
 }
 
 function startAddRemixer_(chatId, userId) {
+  return startConfigurePasha_(chatId, userId);
+}
+
+function startConfigurePasha_(chatId, userId) {
   if (!isOwner_(userId)) return showAccessDenied_(chatId);
-  saveSession_(userId, 'owner_add_remixer', 'telegram_id', {});
-  sendPlatformText_(chatId, 'آیدی عددی تلگرام ریمیکسر را وارد کنید. شناسهٔ مالک اصلی قابل ثبت نیست.');
+  saveSession_(userId, 'owner_configure_pasha', 'telegram_id', {});
+  sendPlatformText_(chatId, 'آیدی عددی تلگرام Pasha را وارد کنید. Pasha باید پیش‌تر /start را در این ربات زده باشد؛ دسترسی این حساب به همین یک کانال‌/آرشیو مشترک محدود می‌شود.');
+}
+
+function showPashaStatus_(chatId, userId) {
+  if (!isOwner_(userId)) return showAccessDenied_(chatId);
+  const pashaId = getPashaUserId_();
+  const remixer = pashaId ? getRemixer_(pashaId) : null;
+  const channels = pashaId ? listAccessibleChannels_(pashaId) : [];
+  const text = pashaId && remixer
+    ? 'حساب Pasha\nشناسه: ' + pashaId + '\nوضعیت: ' + (remixerIsActive_(remixer) ? 'فعال' : 'غیرفعال') + '\nکانال‌های مشترک: ' + channels.length + '\nدسترسی‌ها: مدیریت ریمیکس، آمار، عضویت اجباری'
+    : 'حساب اختصاصی Pasha هنوز تنظیم نشده است.';
+  return sendPlatformText_(chatId, text, ownerKeyboard_());
 }
 
 function listRemixers_(chatId, userId) {
-  if (!isOwner_(userId)) return showAccessDenied_(chatId);
-  const rows = listRecords_('Remixers').slice(-60).reverse();
-  const text = rows.length ? rows.map(function (remixer) {
-    const permissions = remixerPermissions_(remixer);
-    const expiry = asDate_(remixer.expires_at);
-    return '• ' + (remixer.display_name || remixer.telegram_id) + ' — ' + remixer.telegram_id +
-      ' — ' + (remixerIsActive_(remixer) ? 'فعال' : 'غیرفعال/منقضی') +
-      ' — مجوزها: ' + (permissions.join(', ') || 'ندارد') +
-      (expiry ? ' — تا ' + expiry.toLocaleDateString() : '');
-  }).join('\n') : 'ریمیکسری ثبت نشده است.';
-  sendPlatformText_(chatId, text, ownerKeyboard_());
+  return showPashaStatus_(chatId, userId);
 }
 
 function startCreateRole_(chatId, userId) {
   if (!isOwner_(userId)) return showAccessDenied_(chatId);
-  saveSession_(userId, 'owner_create_role', 'name', { permissions: [] });
-  sendPlatformText_(chatId, 'نام نقش سفارشی را وارد کنید.');
+  return sendPlatformText_(chatId, 'نقش‌های چندریماکسر در این ربات غیرفعال‌اند؛ فقط حساب اختصاصی Pasha قابل تنظیم است.', ownerKeyboard_());
 }
 
 function startPermissionEdit_(chatId, userId) {
   if (!isOwner_(userId)) return showAccessDenied_(chatId);
-  saveSession_(userId, 'owner_edit_permissions', 'telegram_id', {});
-  sendPlatformText_(chatId, 'آیدی عددی ریمیکسری را که می‌خواهید مجوزهایش را تغییر دهید وارد کنید.');
+  return showPashaStatus_(chatId, userId);
 }
 
 function permissionKeyboard_(selected, includeSave) {
@@ -971,9 +978,18 @@ function permissionKeyboard_(selected, includeSave) {
 }
 
 function startDisableRemixer_(chatId, userId) {
+  return startDisablePasha_(chatId, userId);
+}
+
+function startDisablePasha_(chatId, userId) {
   if (!isOwner_(userId)) return showAccessDenied_(chatId);
-  saveSession_(userId, 'owner_disable_remixer', 'telegram_id', {});
-  sendPlatformText_(chatId, 'آیدی عددی ریمیکسری را که می‌خواهید غیرفعال کنید وارد کنید. پیش از اجرا، مرحلهٔ تأیید نمایش داده می‌شود.');
+  const pashaId = getPashaUserId_();
+  const remixer = pashaId && getRemixer_(pashaId);
+  if (!pashaId || !remixer || String(remixer.status) !== 'active') return sendPlatformText_(chatId, 'حساب فعال Pasha برای غیرفعال‌سازی وجود ندارد.', ownerKeyboard_());
+  saveSession_(userId, 'owner_disable_pasha', 'confirm', { telegram_id: pashaId, display_name: remixer.display_name || 'Pasha' });
+  return sendPlatformText_(chatId, 'دسترسی پنل Pasha (' + pashaId + ') غیرفعال شود؟ ریمیکس‌ها، کانال مشترک و سوابق حفظ می‌شوند.', replyKeyboard_([
+    ['✅ تأیید غیرفعال‌سازی Pasha'], ['❌ لغو عملیات']
+  ]));
 }
 
 function channelManagementMenu_(chatId, userId) {
@@ -1035,6 +1051,7 @@ function remixManagementMenu_(chatId, userId) {
   if (!isOwner_(userId) && !hasPermission_(userId, 'P1')) return showAccessDenied_(chatId);
   sendPlatformText_(chatId, '🎵 مدیریت ریمیکس‌ها', replyKeyboard_([
     ['➕ آپلود ریمیکس جدید', '📋 ریمیکس‌های من'],
+    ['📥 واردکردن با فوروارد'],
     ['🗑 حذف ریمیکس'],
     ['📅 زمان‌بندی انتشار'],
     ['🏠 منوی اصلی']
@@ -1096,27 +1113,26 @@ function showRemixerUsers_(chatId, userId) {
 function showPlatformStats_(chatId, userId) {
   if (!isOwner_(userId) && !hasPermission_(userId, 'P6')) return showAccessDenied_(chatId);
   const isOwner = isOwner_(userId);
-  const remixes = listRecords_('Remixes').filter(function (remix) {
-    return isOwner || String(remix.owner_id) === String(userId);
-  });
+  const remixes = manageableRemixes_(userId);
   const remixIds = {};
   remixes.forEach(function (remix) { remixIds[String(remix.remix_id)] = true; });
   const downloads = listRecords_('Downloads').filter(function (download) {
     return remixIds[String(download.remix_id)] && download.status === 'sent';
   });
-  const channels = listRecords_('Channels').filter(function (channel) {
-    return isOwner ? channel.status === 'active' : String(channel.owner_id) === String(userId) && channel.status === 'active';
-  });
-  const users = isOwner ? listRecords_('Users').filter(function (user) { return user.status === 'active'; }).length :
-    Object.keys(downloads.reduce(function (seen, row) { seen[String(row.user_id)] = true; return seen; }, {})).length;
+  let requests = [];
+  try {
+    requests = listRecords_('DownloadRequests').filter(function (request) { return remixIds[String(request.remix_id)]; });
+  } catch (error) {
+    logError_('showPlatformStats_download_requests', error, '');
+  }
+  const channels = listAccessibleChannels_(userId);
   const published = remixes.filter(function (remix) { return remix.status === 'published'; }).length;
-  const title = isOwner ? '📈 آمار سراسری' : '📈 آمار کانال‌ها و ریمیکس‌های شما';
   const text = [
-    title,
+    isOwner ? '📈 آمار آرشیو مشترک Remix Pasha' : '📈 آمار کانال‌ها و ریمیکس‌های مشترک',
     'کانال‌های فعال: ' + channels.length,
     'ریمیکس‌ها: ' + remixes.length + ' (منتشرشده: ' + published + ')',
-    'دانلودهای موفق: ' + downloads.length,
-    (isOwner ? 'کاربران فعال: ' : 'کاربران یکتای مرتبط: ') + users
+    'درخواست‌های دانلود: ' + requests.length,
+    'دانلودهای موفق: ' + downloads.length
   ].join('\n');
   sendPlatformText_(chatId, text, isOwner ? ownerKeyboard_() : remixerKeyboard_(userId));
 }
@@ -1256,6 +1272,468 @@ function listMySupportTickets_(chatId, userId) {
     return '• ' + ticket.ticket_id + ' — ' + ticket.subject + ' — ' + ticket.status + ' — ' + timeAgo_(ticket.updated_at || ticket.created_at);
   }).join('\n') : 'درخواستی ثبت نکرده‌اید.';
   sendPlatformText_(chatId, text, userKeyboard_(userId));
+}
+
+
+const TEHRAN_TIME_ZONE_ = 'Asia/Tehran';
+const SCHEDULE_REMIX_PAGE_SIZE_ = 10;
+const SCHEDULE_MINUTE_CHOICES_ = [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55];
+const JALALI_MONTH_NAMES_ = Object.freeze([
+  'فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور',
+  'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند'
+]);
+const GREGORIAN_MONTH_NAMES_ = Object.freeze([
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December'
+]);
+const JALALI_BREAKS_ = Object.freeze([-61, 9, 38, 199, 426, 686, 756, 818, 1111, 1181, 1210, 1635, 2060, 2097, 2192, 2262, 2324, 2394, 2456, 3178]);
+
+function padCalendarNumber_(value) {
+  return String(value).padStart(2, '0');
+}
+
+function datePartsInTimeZone_(date, timeZone) {
+  const value = asDate_(date);
+  if (!value) return null;
+  try {
+    const formatted = Utilities.formatDate(value, timeZone || TEHRAN_TIME_ZONE_, 'yyyy-MM-dd-HH-mm');
+    const match = String(formatted).match(/^(\d{4})-(\d{2})-(\d{2})-(\d{2})-(\d{2})$/);
+    if (match) return { year: Number(match[1]), month: Number(match[2]), day: Number(match[3]), hour: Number(match[4]), minute: Number(match[5]) };
+  } catch (ignored) {}
+  const shifted = new Date(value.getTime() + 210 * 60000);
+  return {
+    year: shifted.getUTCFullYear(), month: shifted.getUTCMonth() + 1, day: shifted.getUTCDate(),
+    hour: shifted.getUTCHours(), minute: shifted.getUTCMinutes()
+  };
+}
+
+function timeZoneOffsetMinutes_(date, timeZone) {
+  try {
+    const value = String(Utilities.formatDate(asDate_(date), timeZone || TEHRAN_TIME_ZONE_, 'Z'));
+    const match = value.match(/^([+-])(\d{2})(\d{2})$/);
+    if (match) {
+      const minutes = Number(match[2]) * 60 + Number(match[3]);
+      return match[1] === '-' ? -minutes : minutes;
+    }
+  } catch (ignored) {}
+  // Tehran has observed UTC+03:30 since the end of daylight saving in 2022.
+  return 210;
+}
+
+function dateFromTimeZoneParts_(parts, timeZone) {
+  const year = Number(parts && parts.year);
+  const month = Number(parts && parts.month);
+  const day = Number(parts && parts.day);
+  const hour = Number(parts && parts.hour);
+  const minute = Number(parts && parts.minute);
+  if (!isFinite(year) || year < 1900 || year > 9999 || month < 1 || month > 12 || day < 1 || day > 31 || hour < 0 || hour > 23 || minute < 0 || minute > 59) {
+    throw new Error('تاریخ یا ساعت انتخاب‌شده معتبر نیست.');
+  }
+  const wallClockUtc = Date.UTC(year, month - 1, day, hour, minute, 0, 0);
+  const normalized = new Date(wallClockUtc);
+  if (normalized.getUTCFullYear() !== year || normalized.getUTCMonth() + 1 !== month || normalized.getUTCDate() !== day) {
+    throw new Error('روز انتخاب‌شده در این ماه وجود ندارد.');
+  }
+  let candidate = new Date(wallClockUtc - timeZoneOffsetMinutes_(new Date(wallClockUtc), timeZone) * 60000);
+  candidate = new Date(wallClockUtc - timeZoneOffsetMinutes_(candidate, timeZone) * 60000);
+  const actual = datePartsInTimeZone_(candidate, timeZone);
+  if (!actual || actual.year !== year || actual.month !== month || actual.day !== day || actual.hour !== hour || actual.minute !== minute) {
+    throw new Error('این زمان در منطقهٔ زمانی انتخاب‌شده معتبر نیست.');
+  }
+  return candidate;
+}
+
+function calendarDiv_(value, divisor) {
+  return Math.trunc(Number(value) / Number(divisor));
+}
+
+function calendarMod_(value, divisor) {
+  return Number(value) - calendarDiv_(value, divisor) * Number(divisor);
+}
+
+function jalaliCalendarInfo_(jy, withoutLeap) {
+  const year = Number(jy);
+  const breaks = JALALI_BREAKS_;
+  const gy = year + 621;
+  let leapJ = -14;
+  let jp = breaks[0];
+  let jm = 0;
+  let jump = 0;
+  let leap = 0;
+  let n = 0;
+  if (year < breaks[0] || year >= breaks[breaks.length - 1]) throw new Error('سال شمسی خارج از محدودهٔ تقویم است.');
+  for (let index = 1; index < breaks.length; index += 1) {
+    jm = breaks[index];
+    jump = jm - jp;
+    if (year < jm) break;
+    leapJ += calendarDiv_(jump, 33) * 8 + calendarDiv_(calendarMod_(jump, 33), 4);
+    jp = jm;
+  }
+  n = year - jp;
+  leapJ += calendarDiv_(n, 33) * 8 + calendarDiv_(calendarMod_(n, 33) + 3, 4);
+  if (calendarMod_(jump, 33) === 4 && jump - n === 4) leapJ += 1;
+  const leapG = calendarDiv_(gy, 4) - calendarDiv_((calendarDiv_(gy, 100) + 1) * 3, 4) - 150;
+  const march = 20 + leapJ - leapG;
+  if (withoutLeap) return { gy: gy, march: march };
+  if (jump - n < 6) n = n - jump + calendarDiv_(jump + 4, 33) * 33;
+  leap = calendarMod_(calendarMod_(n + 1, 33) - 1, 4);
+  if (leap === -1) leap = 4;
+  return { leap: leap, gy: gy, march: march };
+}
+
+function gregorianDayNumber_(gy, gm, gd) {
+  let days = calendarDiv_((Number(gy) + calendarDiv_(Number(gm) - 8, 6) + 100100) * 1461, 4)
+    + calendarDiv_(153 * calendarMod_(Number(gm) + 9, 12) + 2, 5)
+    + Number(gd) - 34840408;
+  days -= calendarDiv_(calendarDiv_(Number(gy) + 100100 + calendarDiv_(Number(gm) - 8, 6), 100) * 3, 4);
+  return days + 752;
+}
+
+function dayNumberToGregorian_(jdn) {
+  let j = 4 * Number(jdn) + 139361631;
+  j = j + calendarDiv_(calendarDiv_(4 * Number(jdn) + 183187720, 146097) * 3, 4) * 4 - 3908;
+  const i = calendarDiv_(calendarMod_(j, 1461), 4) * 5 + 308;
+  const day = calendarDiv_(calendarMod_(i, 153), 5) + 1;
+  const month = calendarMod_(calendarDiv_(i, 153), 12) + 1;
+  const year = calendarDiv_(j, 1461) - 100100 + calendarDiv_(8 - month, 6);
+  return { year: year, month: month, day: day };
+}
+
+function jalaliDayNumber_(jy, jm, jd) {
+  const calendar = jalaliCalendarInfo_(jy, true);
+  return gregorianDayNumber_(calendar.gy, 3, calendar.march)
+    + (Number(jm) - 1) * 31 - calendarDiv_(Number(jm), 7) * (Number(jm) - 7) + Number(jd) - 1;
+}
+
+function dayNumberToJalali_(jdn) {
+  const gy = dayNumberToGregorian_(jdn).year;
+  let jy = gy - 621;
+  const calendar = jalaliCalendarInfo_(jy, false);
+  const firstDay = gregorianDayNumber_(gy, 3, calendar.march);
+  let offset = Number(jdn) - firstDay;
+  if (offset >= 0) {
+    if (offset <= 185) return { year: jy, month: 1 + calendarDiv_(offset, 31), day: calendarMod_(offset, 31) + 1 };
+    offset -= 186;
+  } else {
+    jy -= 1;
+    offset += 179;
+    if (calendar.leap === 1) offset += 1;
+  }
+  return { year: jy, month: 7 + calendarDiv_(offset, 30), day: calendarMod_(offset, 30) + 1 };
+}
+
+function gregorianToJalali_(gy, gm, gd) {
+  return dayNumberToJalali_(gregorianDayNumber_(gy, gm, gd));
+}
+
+function jalaliToGregorian_(jy, jm, jd) {
+  const month = Number(jm);
+  const day = Number(jd);
+  if (month < 1 || month > 12) throw new Error('ماه شمسی معتبر نیست.');
+  const monthLength = month <= 6 ? 31 : month <= 11 ? 30 : (jalaliCalendarInfo_(jy, false).leap === 0 ? 30 : 29);
+  if (day < 1 || day > monthLength) throw new Error('روز انتخاب‌شده در این ماه شمسی وجود ندارد.');
+  return dayNumberToGregorian_(jalaliDayNumber_(jy, month, day));
+}
+
+function daysInCalendarMonth_(calendarType, year, month) {
+  const monthNumber = Number(month);
+  if (calendarType === 'jalali') {
+    if (monthNumber >= 1 && monthNumber <= 6) return 31;
+    if (monthNumber >= 7 && monthNumber <= 11) return 30;
+    if (monthNumber === 12) return jalaliCalendarInfo_(year, false).leap === 0 ? 30 : 29;
+    return 0;
+  }
+  if (monthNumber < 1 || monthNumber > 12) return 0;
+  return new Date(Date.UTC(Number(year), monthNumber, 0)).getUTCDate();
+}
+
+function calendarDateToGregorian_(calendarType, year, month, day) {
+  if (calendarType === 'jalali') return jalaliToGregorian_(year, month, day);
+  return { year: Number(year), month: Number(month), day: Number(day) };
+}
+
+function calendarYears_(calendarType) {
+  const current = datePartsInTimeZone_(new Date(), TEHRAN_TIME_ZONE_);
+  const base = calendarType === 'jalali'
+    ? gregorianToJalali_(current.year, current.month, current.day).year
+    : current.year;
+  return [base, base + 1, base + 2, base + 3, base + 4];
+}
+
+function scheduleCalendarLabel_(type) {
+  return type === 'jalali' ? 'شمسی' : 'میلادی';
+}
+
+function scheduleMonthLabel_(calendarType, month) {
+  const name = calendarType === 'jalali' ? JALALI_MONTH_NAMES_[month - 1] : GREGORIAN_MONTH_NAMES_[month - 1];
+  return padCalendarNumber_(month) + ' · ' + name;
+}
+
+function isCalendarDayBeforeToday_(calendarType, year, month, day) {
+  const current = datePartsInTimeZone_(new Date(), TEHRAN_TIME_ZONE_);
+  const currentCalendar = calendarType === 'jalali'
+    ? gregorianToJalali_(current.year, current.month, current.day)
+    : current;
+  if (year !== currentCalendar.year) return year < currentCalendar.year;
+  if (month !== currentCalendar.month) return month < currentCalendar.month;
+  return day < currentCalendar.day;
+}
+
+function scheduleKeyboard_(session) {
+  const data = session && session.data || {};
+  const step = String(session && session.step || '');
+  let rows = [];
+  const withNavigation = function (values) {
+    values.push(['🏠 منوی اصلی', '❌ لغو عملیات']);
+    return replyKeyboard_(values);
+  };
+  if (step === 'remix') {
+    rows = (data.remix_labels || []).map(function (label) { return [String(label)]; });
+    const navigation = [];
+    if (Number(data.page || 0) > 0) navigation.push('⬅️ صفحهٔ قبل');
+    if (Number(data.page || 0) + 1 < Number(data.page_count || 0)) navigation.push('➡️ صفحهٔ بعد');
+    if (navigation.length) rows.push(navigation);
+    return withNavigation(rows);
+  }
+  if (step === 'calendar') return withNavigation([['🗓 میلادی', '🌙 شمسی']]);
+  if (step === 'year') {
+    rows = calendarYears_(data.calendar_type).map(function (year) { return ['سال ' + year]; });
+    return withNavigation(rows);
+  }
+  if (step === 'month') {
+    const selectableMonths = [];
+    for (let month = 1; month <= 12; month += 1) {
+      const lastDay = daysInCalendarMonth_(data.calendar_type, Number(data.year), month);
+      if (lastDay && !isCalendarDayBeforeToday_(data.calendar_type, Number(data.year), month, lastDay)) selectableMonths.push(month);
+    }
+    for (let index = 0; index < selectableMonths.length; index += 3) {
+      rows.push(selectableMonths.slice(index, index + 3).map(function (value) {
+        return padCalendarNumber_(value) + ' · ' + (data.calendar_type === 'jalali' ? JALALI_MONTH_NAMES_[value - 1] : GREGORIAN_MONTH_NAMES_[value - 1]);
+      }));
+    }
+    return withNavigation(rows);
+  }
+  if (step === 'day') {
+    const days = daysInCalendarMonth_(data.calendar_type, data.year, data.month);
+    for (let day = 1; day <= days; day += 7) {
+      const row = [];
+      for (let value = day; value <= Math.min(day + 6, days); value += 1) {
+        if (!isCalendarDayBeforeToday_(data.calendar_type, Number(data.year), Number(data.month), value)) row.push(padCalendarNumber_(value));
+      }
+      if (row.length) rows.push(row);
+    }
+    return withNavigation(rows);
+  }
+  if (step === 'hour') {
+    for (let hour = 0; hour < 24; hour += 4) {
+      rows.push([hour, hour + 1, hour + 2, hour + 3].map(padCalendarNumber_));
+    }
+    return withNavigation(rows);
+  }
+  if (step === 'minute') {
+    for (let index = 0; index < SCHEDULE_MINUTE_CHOICES_.length; index += 4) {
+      rows.push(SCHEDULE_MINUTE_CHOICES_.slice(index, index + 4).map(padCalendarNumber_));
+    }
+    return withNavigation(rows);
+  }
+  if (step === 'confirm') return withNavigation([['✅ تأیید زمان‌بندی'], ['🔁 تغییر تاریخ']]);
+  return withNavigation(rows);
+}
+
+function renderScheduleRemixList_(chatId, userId, page, notice) {
+  if (!isOwner_(userId) && !hasPermission_(userId, 'P1')) return showAccessDenied_(chatId);
+  const remixes = manageableRemixes_(userId).filter(function (remix) {
+    return remix.status === 'draft' || remix.status === 'scheduled';
+  });
+  if (!remixes.length) return sendPlatformText_(chatId, notice || 'پیش‌نویس یا ریمیکس زمان‌بندی‌شده‌ای برای انتشار ندارید.', remixManagementKeyboard_(userId));
+  const pageCount = Math.ceil(remixes.length / SCHEDULE_REMIX_PAGE_SIZE_);
+  const currentPage = Math.min(Math.max(0, Number(page) || 0), pageCount - 1);
+  const current = remixes.slice(currentPage * SCHEDULE_REMIX_PAGE_SIZE_, (currentPage + 1) * SCHEDULE_REMIX_PAGE_SIZE_);
+  const labels = current.map(function (remix, index) {
+    return '📅 ' + (index + 1) + '. ' + truncateText_(remix.title || remix.remix_id, 34) + ' — ' + remixStatusLabel_(remix.status);
+  });
+  saveSession_(userId, 'schedule_remix', 'remix', {
+    page: currentPage, page_count: pageCount,
+    remix_ids: current.map(function (remix) { return String(remix.remix_id); }),
+    remix_labels: labels
+  });
+  return sendPlatformText_(chatId, (notice ? notice + '\n' : '') + 'ریمیکس را برای زمان‌بندی انتخاب کنید (' + (currentPage + 1) + '/' + pageCount + '):', scheduleKeyboard_({ step: 'remix', data: { page: currentPage, page_count: pageCount, remix_labels: labels } }));
+}
+
+function startScheduleCalendar_(chatId, userId, remix) {
+  if (!remix || !canManageRemix_(userId, remix) || (remix.status !== 'draft' && remix.status !== 'scheduled')) {
+    return sendPlatformText_(chatId, 'فقط پیش‌نویس یا ریمیکس زمان‌بندی‌شدهٔ قابل‌دسترسی را می‌توان زمان‌بندی کرد.');
+  }
+  const data = { remix_id: String(remix.remix_id) };
+  saveSession_(userId, 'schedule_remix', 'calendar', data);
+  return sendPlatformText_(chatId, 'نوع تقویم را انتخاب کنید؛ همهٔ ساعت‌ها بر اساس Asia/Tehran هستند.', scheduleKeyboard_({ step: 'calendar', data: data }));
+}
+
+function startScheduleRemix_(chatId, userId, remixId) {
+  if (!isOwner_(userId) && !hasPermission_(userId, 'P1')) return showAccessDenied_(chatId);
+  if (remixId) return startScheduleCalendar_(chatId, userId, getRecord_('Remixes', String(remixId)));
+  return renderScheduleRemixList_(chatId, userId, 0, '');
+}
+
+function dateForScheduleSelection_(data) {
+  const gregorian = calendarDateToGregorian_(data.calendar_type, Number(data.year), Number(data.month), Number(data.day));
+  return dateFromTimeZoneParts_({
+    year: gregorian.year, month: gregorian.month, day: gregorian.day,
+    hour: Number(data.hour), minute: Number(data.minute)
+  }, TEHRAN_TIME_ZONE_);
+}
+
+function scheduledPublishDateForRemix_(remixId) {
+  const jobs = listRecords_('PublishQueue').filter(function (job) {
+    return String(job.remix_id) === String(remixId) && job.status === 'queued' && asDate_(job.scheduled_at);
+  }).sort(function (a, b) {
+    return asDate_(a.scheduled_at).getTime() - asDate_(b.scheduled_at).getTime();
+  });
+  return jobs.length ? asDate_(jobs[jobs.length - 1].scheduled_at) : null;
+}
+
+function cancelScheduledPublishJobs_(remixId) {
+  let cancelled = 0;
+  listRecords_('PublishQueue').forEach(function (job) {
+    if (String(job.remix_id) !== String(remixId) || job.status !== 'queued') return;
+    job.status = 'cancelled';
+    saveRecord_('PublishQueue', job);
+    cancelled += 1;
+  });
+  return cancelled;
+}
+
+function scheduleRemixAt_(chatId, userId, remixId, scheduled) {
+  const remix = getRecord_('Remixes', String(remixId));
+  const date = asDate_(scheduled);
+  if (!remix || !canManageRemix_(userId, remix) || (remix.status !== 'draft' && remix.status !== 'scheduled')) {
+    return sendPlatformText_(chatId, 'پیش‌نویس قابل‌زمان‌بندی پیدا نشد یا دسترسی تغییر کرده است.');
+  }
+  if (!date || date.getTime() <= Date.now()) return sendPlatformText_(chatId, 'زمان انتخابی باید در آیندهٔ Asia/Tehran باشد.');
+  cancelScheduledPublishJobs_(remix.remix_id);
+  remix.status = 'scheduled';
+  remix.updated_at = new Date();
+  remix.updated_by = String(userId);
+  saveRecord_('Remixes', remix);
+  appendRecord_('PublishQueue', {
+    job_id: newId_(), remix_id: String(remix.remix_id), scheduled_at: date,
+    status: 'queued', created_at: new Date(), created_by: String(userId)
+  });
+  logActivity_(userId, 'remix', 'schedule', remix.remix_id, 'ok', {
+    scheduled_at: date.toISOString(), time_zone: TEHRAN_TIME_ZONE_
+  });
+  clearSession_(userId);
+  sendPlatformText_(chatId, '✅ زمان‌بندی انتشار ثبت شد: ' + tehranDateTimeLabel_(date) + ' (Asia/Tehran).');
+  return showManagedRemixDetail_(chatId, userId, remix);
+}
+
+function handleScheduleRemixInput_(message, session) {
+  const userId = String(message.from.id);
+  const chatId = message.chat.id;
+  if (!isOwner_(userId) && !hasPermission_(userId, 'P1')) return showAccessDenied_(chatId);
+  const text = String(message.text || '').trim();
+  const data = session.data || {};
+
+  if (session.step === 'remix') {
+    if (text === '⬅️ صفحهٔ قبل') return renderScheduleRemixList_(chatId, userId, Number(data.page || 0) - 1, '');
+    if (text === '➡️ صفحهٔ بعد') return renderScheduleRemixList_(chatId, userId, Number(data.page || 0) + 1, '');
+    const match = text.match(/^📅\s*(\d+)\./);
+    const remixId = match && (data.remix_ids || [])[Number(match[1]) - 1];
+    const remix = remixId && getRecord_('Remixes', String(remixId));
+    if (!remix || !canManageRemix_(userId, remix) || (remix.status !== 'draft' && remix.status !== 'scheduled')) {
+      return renderScheduleRemixList_(chatId, userId, Number(data.page || 0), 'فهرست تغییر کرده؛ دوباره انتخاب کنید.');
+    }
+    return startScheduleCalendar_(chatId, userId, remix);
+  }
+
+  if (session.step === 'calendar') {
+    if (text === '🗓 میلادی') data.calendar_type = 'gregorian';
+    else if (text === '🌙 شمسی') data.calendar_type = 'jalali';
+    else return sendPlatformText_(chatId, 'تقویم شمسی یا میلادی را با دکمه انتخاب کنید.', scheduleKeyboard_(session));
+    saveSession_(userId, 'schedule_remix', 'year', data);
+    return sendPlatformText_(chatId, 'سال را انتخاب کنید.', scheduleKeyboard_({ step: 'year', data: data }));
+  }
+
+  if (session.step === 'year') {
+    const match = text.match(/^سال (\d{4})$/);
+    const years = calendarYears_(data.calendar_type);
+    if (!match || years.indexOf(Number(match[1])) === -1) return sendPlatformText_(chatId, 'سال را فقط از دکمه‌های نمایش‌داده‌شده انتخاب کنید.', scheduleKeyboard_(session));
+    data.year = Number(match[1]);
+    saveSession_(userId, 'schedule_remix', 'month', data);
+    return sendPlatformText_(chatId, 'ماه را انتخاب کنید.', scheduleKeyboard_({ step: 'month', data: data }));
+  }
+
+  if (session.step === 'month') {
+    const match = text.match(/^(\d{2}) · /);
+    const month = match && Number(match[1]);
+    if (!month || month < 1 || month > 12) return sendPlatformText_(chatId, 'ماه را فقط از دکمه‌ها انتخاب کنید.', scheduleKeyboard_(session));
+    data.month = month;
+    const monthDays = daysInCalendarMonth_(data.calendar_type, data.year, month);
+    if (monthDays < 1 || isCalendarDayBeforeToday_(data.calendar_type, Number(data.year), month, monthDays)) return sendPlatformText_(chatId, 'این ماه گذشته است؛ یک ماه امروز یا آینده را انتخاب کنید.', scheduleKeyboard_(session));
+    saveSession_(userId, 'schedule_remix', 'day', data);
+    return sendPlatformText_(chatId, 'روز را با دکمه انتخاب کنید.', scheduleKeyboard_({ step: 'day', data: data }));
+  }
+
+  if (session.step === 'day') {
+    const day = Number(text);
+    const days = daysInCalendarMonth_(data.calendar_type, data.year, data.month);
+    if (!/^\d{2}$/.test(text) || day < 1 || day > days || isCalendarDayBeforeToday_(data.calendar_type, data.year, data.month, day)) {
+      return sendPlatformText_(chatId, 'روز معتبر و امروز یا آینده را از دکمه‌ها انتخاب کنید.', scheduleKeyboard_(session));
+    }
+    data.day = day;
+    saveSession_(userId, 'schedule_remix', 'hour', data);
+    return sendPlatformText_(chatId, 'ساعت را بر اساس زمان تهران انتخاب کنید.', scheduleKeyboard_({ step: 'hour', data: data }));
+  }
+
+  if (session.step === 'hour') {
+    const hour = Number(text);
+    if (!/^\d{2}$/.test(text) || hour < 0 || hour > 23) return sendPlatformText_(chatId, 'ساعت را فقط از دکمه‌های ۰۰ تا ۲۳ انتخاب کنید.', scheduleKeyboard_(session));
+    data.hour = hour;
+    saveSession_(userId, 'schedule_remix', 'minute', data);
+    return sendPlatformText_(chatId, 'دقیقه را با فاصله‌های پنج‌دقیقه‌ای انتخاب کنید.', scheduleKeyboard_({ step: 'minute', data: data }));
+  }
+
+  if (session.step === 'minute') {
+    const minute = Number(text);
+    if (!/^\d{2}$/.test(text) || SCHEDULE_MINUTE_CHOICES_.indexOf(minute) === -1) return sendPlatformText_(chatId, 'دقیقه را از دکمه‌های نمایش‌داده‌شده انتخاب کنید.', scheduleKeyboard_(session));
+    data.minute = minute;
+    let date;
+    try { date = dateForScheduleSelection_(data); }
+    catch (error) { return sendPlatformText_(chatId, safeErrorMessage_(error), scheduleKeyboard_(session)); }
+    if (date.getTime() <= Date.now()) {
+      saveSession_(userId, 'schedule_remix', 'hour', data);
+      return sendPlatformText_(chatId, 'زمان انتخاب‌شده گذشته است؛ یک ساعت آینده را انتخاب کنید.', scheduleKeyboard_({ step: 'hour', data: data }));
+    }
+    data.scheduled_at_iso = date.toISOString();
+    saveSession_(userId, 'schedule_remix', 'confirm', data);
+    return sendPlatformText_(chatId, 'زمان انتشار: ' + tehranDateTimeLabel_(date, data.calendar_type) + ' (' + scheduleCalendarLabel_(data.calendar_type) + ', Asia/Tehran).\nزمان‌بندی شود؟', scheduleKeyboard_({ step: 'confirm', data: data }));
+  }
+
+  if (session.step === 'confirm') {
+    if (text === '🔁 تغییر تاریخ') {
+      saveSession_(userId, 'schedule_remix', 'calendar', data);
+      return sendPlatformText_(chatId, 'نوع تقویم را انتخاب کنید.', scheduleKeyboard_({ step: 'calendar', data: data }));
+    }
+    if (text !== '✅ تأیید زمان‌بندی') return sendPlatformText_(chatId, 'از دکمه‌های تأیید یا تغییر تاریخ استفاده کنید.', scheduleKeyboard_(session));
+    const date = asDate_(data.scheduled_at_iso);
+    if (!date || date.getTime() <= Date.now()) {
+      saveSession_(userId, 'schedule_remix', 'hour', data);
+      return sendPlatformText_(chatId, 'زمان انتخاب‌شده گذشته است؛ یک ساعت آینده را انتخاب کنید.', scheduleKeyboard_({ step: 'hour', data: data }));
+    }
+    return scheduleRemixAt_(chatId, userId, data.remix_id, date);
+  }
+
+  return sendPlatformText_(chatId, 'مرحلهٔ زمان‌بندی نامشخص است؛ دوباره از فهرست ریمیکس‌ها شروع کنید.');
+}
+
+function tehranDateTimeLabel_(date, calendarType) {
+  const parts = datePartsInTimeZone_(date, TEHRAN_TIME_ZONE_);
+  if (!parts) return 'نامشخص';
+  const selected = calendarType === 'jalali'
+    ? gregorianToJalali_(parts.year, parts.month, parts.day)
+    : parts;
+  return selected.year + '/' + padCalendarNumber_(selected.month) + '/' + padCalendarNumber_(selected.day)
+    + ' ' + padCalendarNumber_(parts.hour) + ':' + padCalendarNumber_(parts.minute);
 }
 
 
@@ -1675,22 +2153,26 @@ function handleManualVipInput_(message, session) {
 
 function membershipManagementMenu_(chatId, userId) {
   if (!isOwner_(userId) && !hasPermission_(userId, 'P8')) return showAccessDenied_(chatId);
-  const rows = [];
-  if (isOwner_(userId)) rows.push(['➕ عضویت سراسری']);
-  rows.push(['➕ عضویت برای کانال'], ['📋 فهرست عضویت اجباری', '🗑 حذف عضویت'], ['🏠 منوی اصلی']);
-  sendPlatformText_(chatId, '🛡 مدیریت عضویت اجباری', replyKeyboard_(rows));
+  return sendPlatformText_(chatId, '🛡 فهرست مشترک عضویت اجباری برای کانال‌های آرشیو', replyKeyboard_([
+    ['➕ افزودن عضویت اجباری'],
+    ['📋 فهرست عضویت اجباری', '✏️ ویرایش عضویت'],
+    ['🗑 حذف عضویت'],
+    ['🏠 منوی اصلی']
+  ]));
 }
 
 function startAddMembershipChannel_(chatId, userId, scopeType) {
   if (!isOwner_(userId) && !hasPermission_(userId, 'P8')) return showAccessDenied_(chatId);
-  const scope = scopeType || 'global';
-  if (scope === 'global' && !isOwner_(userId)) return showAccessDenied_(chatId);
-  if (scope === 'channel') {
-    saveSession_(userId, 'add_membership', 'scope_channel_id', { scope_type: 'channel' });
-    return sendPlatformText_(chatId, 'شناسهٔ کانال مقصد را که این قانون باید برای موزیک‌هایش فعال باشد وارد کنید.');
-  }
-  saveSession_(userId, 'add_membership', 'channel_id', { scope_type: 'global', scope_id: '*' });
-  sendPlatformText_(chatId, 'شناسهٔ کانال عضویت اجباری را وارد کنید. ربات باید مدیر کانال باشد تا بتواند عضویت را بررسی کند.');
+  if (scopeType === 'global') return sendPlatformText_(chatId, 'قانون عضویت در این ربات فقط برای کانال مشخص‌شده ثبت می‌شود تا فهرست سازنده و Pasha مشترک بماند.');
+  const channels = listAccessibleChannels_(userId).filter(function (channel) {
+    return channel.status === 'active' && canManageMembershipChannel_(userId, channel);
+  });
+  if (!channels.length) return sendPlatformText_(chatId, 'ابتدا سازنده باید یک کانال فعال را متصل کند.');
+  const choices = channels.map(function (channel) {
+    return { id: String(channel.channel_id), label: '📢 ' + String(channel.display_name || channel.channel_id) + ' — ' + String(channel.channel_id) };
+  });
+  saveSession_(userId, 'add_membership', 'channel_choice', { scope_type: 'channel', choices: choices });
+  return sendPlatformText_(chatId, 'این قانون برای ریمیکس‌های کدام کانال فعال باشد؟', replyKeyboard_(choices.map(function (item) { return [item.label]; }).concat([['🏠 منوی اصلی', '❌ لغو عملیات']])));
 }
 
 function handleMembershipInput_(message, session) {
@@ -1698,17 +2180,35 @@ function handleMembershipInput_(message, session) {
   if (!isOwner_(actorId) && !hasPermission_(actorId, 'P8')) return showAccessDenied_(message.chat.id);
   const data = session.data || {};
   const text = String(message.text || '').trim();
-  if (data.scope_type === 'global' && !isOwner_(actorId)) return showAccessDenied_(message.chat.id);
-  if (session.step === 'scope_channel_id') {
-    const channel = getRecord_('Channels', text);
-    if (!channel || channel.status !== 'active' || !ownsChannel_(actorId, channel)) {
-      return sendPlatformText_(message.chat.id, 'کانال مقصد پیدا نشد، غیرفعال است یا متعلق به tenant دیگری است. شناسهٔ یکی از کانال‌های فعال و متعلق به خودتان را وارد کنید.');
+  if (data.scope_type === 'global') return showAccessDenied_(message.chat.id);
+
+  if (session.step === 'channel_choice') {
+    const choice = (data.choices || []).filter(function (item) { return item.label === text; })[0];
+    const channel = choice && getRecord_('Channels', choice.id);
+    if (!channel || channel.status !== 'active' || !canManageMembershipChannel_(actorId, channel)) {
+      return sendPlatformText_(message.chat.id, 'یک کانال فعال از فهرست مشترک را انتخاب کنید.');
     }
+    data.scope_type = 'channel';
     data.scope_id = String(channel.channel_id);
     saveSession_(actorId, 'add_membership', 'channel_id', data);
-    return sendPlatformText_(message.chat.id, 'حالا شناسهٔ کانال عضویت اجباری را وارد کنید. ربات باید مدیر آن باشد.');
+    return sendPlatformText_(message.chat.id, 'حالا شناسهٔ کانالی را وارد کنید که کاربران باید عضو آن شوند. ربات باید در آن کانال مدیر باشد.');
   }
+
+  // Continue legacy in-flight setup sessions, but validate against the shared channel scope.
+  if (session.step === 'scope_channel_id') {
+    const channel = getRecord_('Channels', text);
+    if (!channel || channel.status !== 'active' || !canManageMembershipChannel_(actorId, channel)) {
+      return sendPlatformText_(message.chat.id, 'کانال مقصد پیدا نشد یا در آرشیو عضویت قابل‌مدیریت نیست.');
+    }
+    data.scope_type = 'channel';
+    data.scope_id = String(channel.channel_id);
+    saveSession_(actorId, 'add_membership', 'channel_id', data);
+    return sendPlatformText_(message.chat.id, 'حالا شناسهٔ کانالی را وارد کنید که کاربران باید عضو آن شوند. ربات باید در آن کانال مدیر باشد.');
+  }
+
   if (session.step === 'channel_id') {
+    const targetChannel = getRecord_('Channels', String(data.scope_id || ''));
+    if (data.scope_type !== 'channel' || !targetChannel || !canManageMembershipChannel_(actorId, targetChannel)) return showAccessDenied_(message.chat.id);
     try {
       const chat = telegramRequest_('getChat', { chat_id: text });
       if (chat.type !== 'channel') throw new Error('شناسه باید متعلق به کانال باشد.');
@@ -1718,53 +2218,133 @@ function handleMembershipInput_(message, session) {
       data.channel_id = String(chat.id);
       data.telegram_title = chat.title || '';
       saveSession_(actorId, 'add_membership', 'invite_url', data);
-      return sendPlatformText_(message.chat.id, 'لینک عضویت عمومی یا دعوت خصوصی را وارد کنید. برای حذف دکمهٔ عضویت، «⏭ رد کردن» را بزنید.', sessionKeyboard_({ state: 'add_membership', step: 'invite_url' }));
+      return sendPlatformText_(message.chat.id, 'لینک عضویت عمومی یا دعوت خصوصی را وارد کنید. برای حذف دکمهٔ عضویت «⏭ رد کردن» را بزنید.', sessionKeyboard_({ state: 'add_membership', step: 'invite_url' }));
     } catch (error) {
       return sendPlatformText_(message.chat.id, 'بررسی کانال ناموفق بود: ' + safeErrorMessage_(error));
     }
   }
+
   if (session.step === 'invite_url') {
     if (text !== '⏭ رد کردن' && text && !/^https:\/\//i.test(text)) return sendPlatformText_(message.chat.id, 'لینک باید با https:// شروع شود یا رد کنید.');
     data.invite_url = text === '⏭ رد کردن' ? '' : text;
     saveSession_(actorId, 'add_membership', 'label', data);
     return sendPlatformText_(message.chat.id, 'نام نمایشی کانال را وارد کنید یا رد کنید.', sessionKeyboard_({ state: 'add_membership', step: 'label' }));
   }
+
   if (session.step === 'label') {
+    const targetChannel = getRecord_('Channels', String(data.scope_id || ''));
+    if (!targetChannel || targetChannel.status !== 'active' || !canManageMembershipChannel_(actorId, targetChannel)) return showAccessDenied_(message.chat.id);
+    const ownerId = String(targetChannel.owner_id || getOwnerId_() || '');
     const record = {
-      membership_id: newId_(), owner_id: actorId,
-      scope_type: data.scope_type, scope_id: data.scope_type === 'global' ? '*' : String(data.scope_id || data.channel_id),
+      membership_id: newId_(), owner_id: ownerId,
+      scope_type: 'channel', scope_id: String(targetChannel.channel_id),
       channel_id: String(data.channel_id), label: text === '⏭ رد کردن' || !text ? data.telegram_title : text,
-      invite_url: data.invite_url || '', status: 'active', created_at: new Date()
+      invite_url: data.invite_url || '', status: 'active', created_at: new Date(), updated_at: new Date()
     };
     appendRecord_('MembershipChannels', record);
-    logActivity_(actorId, 'membership', 'add_channel', record.channel_id, 'ok', { scope_type: record.scope_type, scope_id: record.scope_id });
+    logActivity_(actorId, 'membership', 'add_channel', record.channel_id, 'ok', { scope_type: record.scope_type, scope_id: record.scope_id, shared_owner_id: ownerId });
     clearSession_(actorId);
-    return sendPlatformText_(message.chat.id, '✅ کانال عضویت اجباری ثبت شد.', isOwner_(actorId) ? ownerKeyboard_() : remixerKeyboard_(actorId));
+    return sendPlatformText_(message.chat.id, '✅ کانال عضویت اجباری به فهرست مشترک اضافه شد.', isOwner_(actorId) ? ownerKeyboard_() : remixerKeyboard_(actorId));
   }
+}
+
+function canManageMembership_(userId, item) {
+  if (!item) return false;
+  if (isOwner_(userId)) return true;
+  if (!hasPermission_(userId, 'P8') || String(item.scope_type) !== 'channel') return false;
+  const channel = getRecord_('Channels', String(item.scope_id || ''));
+  return Boolean(channel && canManageMembershipChannel_(userId, channel));
 }
 
 function listMembershipChannels_(chatId, userId) {
   if (!isOwner_(userId) && !hasPermission_(userId, 'P8')) return showAccessDenied_(chatId);
   const rows = listRecords_('MembershipChannels').filter(function (item) {
-    return isOwner_(userId) || String(item.owner_id) === String(userId);
+    return canManageMembership_(userId, item);
   });
   const text = rows.length ? rows.map(function (item) {
-    return '• ' + item.label + ' — ' + item.channel_id + ' — ' + item.scope_type + ' — ' + item.status + ' — ' + item.membership_id;
-  }).join('\n') : 'کانال عضویت اجباری ثبت نشده است.';
-  sendPlatformText_(chatId, text, isOwner_(userId) ? ownerKeyboard_() : remixerKeyboard_(userId));
+    const scope = getRecord_('Channels', String(item.scope_id));
+    return '• ' + (item.label || item.channel_id) + ' — برای: ' + (scope && scope.display_name || item.scope_id) +
+      ' — ' + item.channel_id + ' — ' + item.status + ' — ' + item.membership_id;
+  }).join('\n') : 'کانال عضویت اجباری مشترکی ثبت نشده است.';
+  return sendPlatformText_(chatId, text, isOwner_(userId) ? ownerKeyboard_() : remixerKeyboard_(userId));
+}
+
+function startEditMembership_(chatId, userId) {
+  if (!isOwner_(userId) && !hasPermission_(userId, 'P8')) return showAccessDenied_(chatId);
+  const rows = listRecords_('MembershipChannels').filter(function (item) {
+    return item.status === 'active' && canManageMembership_(userId, item);
+  });
+  if (!rows.length) return sendPlatformText_(chatId, 'قانون عضویت فعالی برای ویرایش وجود ندارد.');
+  const choices = rows.map(function (item) {
+    return { id: String(item.membership_id), label: '✏️ ' + String(item.label || item.channel_id) + ' — ' + String(item.membership_id) };
+  });
+  saveSession_(userId, 'edit_membership', 'choice', { choices: choices });
+  return sendPlatformText_(chatId, 'قانون مشترکی را برای ویرایش انتخاب کنید.', replyKeyboard_(choices.map(function (item) { return [item.label]; }).concat([['🏠 منوی اصلی', '❌ لغو عملیات']])));
+}
+
+function handleEditMembershipInput_(message, session) {
+  const actorId = String(message.from.id);
+  const chatId = message.chat.id;
+  if (!isOwner_(actorId) && !hasPermission_(actorId, 'P8')) return showAccessDenied_(chatId);
+  const data = session.data || {};
+  const text = String(message.text || '').trim();
+
+  if (session.step === 'choice') {
+    const choice = (data.choices || []).filter(function (item) { return item.label === text; })[0];
+    const record = choice && getRecord_('MembershipChannels', choice.id);
+    if (!record || record.status !== 'active' || !canManageMembership_(actorId, record)) return showAccessDenied_(chatId);
+    data.membership_id = String(record.membership_id);
+    saveSession_(actorId, 'edit_membership', 'field', data);
+    return sendPlatformText_(chatId, 'کدام بخش قانون عضویت را می‌خواهید ویرایش کنید؟', replyKeyboard_([
+      ['✏️ نام نمایشی', '🔗 لینک عضویت'], ['🏠 منوی اصلی', '❌ لغو عملیات']
+    ]));
+  }
+
+  if (session.step === 'field') {
+    const fields = { '✏️ نام نمایشی': 'label', '🔗 لینک عضویت': 'invite_url' };
+    if (!fields[text]) return sendPlatformText_(chatId, 'یکی از دو فیلد را با دکمه انتخاب کنید.');
+    data.field = fields[text];
+    const record = getRecord_('MembershipChannels', data.membership_id);
+    if (!record || !canManageMembership_(actorId, record)) return showAccessDenied_(chatId);
+    saveSession_(actorId, 'edit_membership', 'value', data);
+    const current = data.field === 'label' ? record.label : record.invite_url;
+    const prompt = data.field === 'label'
+      ? 'نام جدید را وارد کنید. مقدار فعلی: ' + (current || '—')
+      : 'لینک HTTPS جدید را وارد کنید؛ برای حذف لینک /clear بفرستید. مقدار فعلی: ' + (current || '—');
+    return sendPlatformText_(chatId, prompt);
+  }
+
+  if (session.step === 'value') {
+    const record = getRecord_('MembershipChannels', data.membership_id);
+    if (!record || !canManageMembership_(actorId, record)) return showAccessDenied_(chatId);
+    if (data.field === 'label') {
+      if (!text || text === '/clear') return sendPlatformText_(chatId, 'نام نمایشی نمی‌تواند خالی باشد.');
+      record.label = text;
+    } else if (data.field === 'invite_url') {
+      if (text !== '/clear' && !/^https:\/\//i.test(text)) return sendPlatformText_(chatId, 'لینک باید با https:// شروع شود یا /clear بفرستید.');
+      record.invite_url = text === '/clear' ? '' : text;
+    } else {
+      return showAccessDenied_(chatId);
+    }
+    record.updated_at = new Date();
+    saveRecord_('MembershipChannels', record);
+    logActivity_(actorId, 'membership', 'edit', record.membership_id, 'ok', { field: data.field });
+    clearSession_(actorId);
+    return sendPlatformText_(chatId, '✅ قانون عضویت مشترک به‌روزرسانی شد.', isOwner_(actorId) ? ownerKeyboard_() : remixerKeyboard_(actorId));
+  }
 }
 
 function startRemoveMembership_(chatId, userId) {
   if (!isOwner_(userId) && !hasPermission_(userId, 'P8')) return showAccessDenied_(chatId);
   const rows = listRecords_('MembershipChannels').filter(function (item) {
-    return item.status === 'active' && (isOwner_(userId) || String(item.owner_id) === String(userId));
+    return item.status === 'active' && canManageMembership_(userId, item);
   });
-  if (!rows.length) return sendPlatformText_(chatId, 'قانون عضویت فعالی برای غیرفعال‌سازی ندارید.');
+  if (!rows.length) return sendPlatformText_(chatId, 'قانون عضویت فعالی برای حذف وجود ندارد.');
   const choices = rows.map(function (item) {
-    return { id: String(item.membership_id), label: '🛡 ' + String(item.label || item.channel_id) + ' — ' + item.scope_type + ' — ' + item.membership_id };
+    return { id: String(item.membership_id), label: '🛡 ' + String(item.label || item.channel_id) + ' — ' + item.membership_id };
   });
   saveSession_(userId, 'remove_membership', 'choice', { choices: choices });
-  sendPlatformText_(chatId, 'قانون عضویت را انتخاب کنید. برای جلوگیری از تغییر ناخواسته، مرحلهٔ تأیید نمایش داده می‌شود.', replyKeyboard_(choices.map(function (item) { return [item.label]; }).concat([['🏠 منوی اصلی', '❌ لغو عملیات']])));
+  return sendPlatformText_(chatId, 'قانون عضویت مشترکی را برای حذف انتخاب کنید؛ تأیید نهایی نمایش داده می‌شود.', replyKeyboard_(choices.map(function (item) { return [item.label]; }).concat([['🏠 منوی اصلی', '❌ لغو عملیات']])));
 }
 
 function handleRemoveMembershipInput_(message, session) {
@@ -1776,23 +2356,24 @@ function handleRemoveMembershipInput_(message, session) {
     const choice = (data.choices || []).filter(function (item) { return item.label === text; })[0];
     if (!choice) return sendPlatformText_(message.chat.id, 'یک قانون از فهرست انتخاب کنید.');
     const record = getRecord_('MembershipChannels', choice.id);
-    if (!record || record.status !== 'active' || (!isOwner_(actorId) && String(record.owner_id) !== actorId)) return showAccessDenied_(message.chat.id);
+    if (!record || record.status !== 'active' || !canManageMembership_(actorId, record)) return showAccessDenied_(message.chat.id);
     data.membership_id = choice.id;
     data.label = record.label || record.channel_id;
     saveSession_(actorId, 'remove_membership', 'confirm', data);
-    return sendPlatformText_(message.chat.id, 'قانون عضویت «' + data.label + '» غیرفعال شود؟ کاربران پس از آن برای این قانون بررسی نمی‌شوند.', replyKeyboard_([
-      ['✅ تأیید غیرفعال‌سازی'], ['❌ لغو عملیات']
+    return sendPlatformText_(message.chat.id, 'قانون عضویت «' + data.label + '» حذف شود؟ به‌صورت امن غیرفعال خواهد شد و از این پس بررسی نمی‌شود.', replyKeyboard_([
+      ['✅ تأیید حذف عضویت'], ['❌ لغو عملیات']
     ]));
   }
   if (session.step === 'confirm') {
-    if (text !== '✅ تأیید غیرفعال‌سازی') return sendPlatformText_(message.chat.id, 'برای ادامه «✅ تأیید غیرفعال‌سازی» را بزنید یا /cancel کنید.');
+    if (text !== '✅ تأیید حذف عضویت') return sendPlatformText_(message.chat.id, 'برای ادامه «✅ تأیید حذف عضویت» را بزنید یا /cancel کنید.');
     const record = getRecord_('MembershipChannels', data.membership_id);
-    if (!record || (!isOwner_(actorId) && String(record.owner_id) !== actorId)) return showAccessDenied_(message.chat.id);
+    if (!record || record.status !== 'active' || !canManageMembership_(actorId, record)) return showAccessDenied_(message.chat.id);
     record.status = 'inactive';
+    record.updated_at = new Date();
     saveRecord_('MembershipChannels', record);
     logActivity_(actorId, 'membership', 'deactivate', record.membership_id, 'ok', { channel_id: record.channel_id });
     clearSession_(actorId);
-    return sendPlatformText_(message.chat.id, '✅ قانون عضویت غیرفعال شد.', isOwner_(actorId) ? ownerKeyboard_() : remixerKeyboard_(actorId));
+    return sendPlatformText_(message.chat.id, '✅ قانون عضویت از فهرست فعال حذف شد.', isOwner_(actorId) ? ownerKeyboard_() : remixerKeyboard_(actorId));
   }
 }
 
@@ -2005,18 +2586,29 @@ function remixerPermissions_(remixer) {
   return Array.isArray(permissions) ? permissions.filter(function (code) { return Boolean(PERMISSION_LABELS_[code]); }) : [];
 }
 
+function getPashaUserId_() {
+  return String(getSetting_('PASHA_USER_ID') || '').trim();
+}
+
+function isPashaUser_(userId) {
+  const pashaId = getPashaUserId_();
+  return Boolean(pashaId) && String(userId) === pashaId && !isOwner_(userId);
+}
+
 function remixerIsActive_(remixer) {
   return Boolean(remixer)
+    && isPashaUser_(remixer.telegram_id)
     && String(remixer.status || '').toLowerCase() === 'active'
     && isFuture_(remixer.expires_at);
 }
 
 function hasPermission_(userId, permissionCode) {
   if (isOwner_(userId)) return true;
+  if (!isPashaUser_(userId)) return false;
   const remixer = getRemixer_(userId);
   if (!remixerIsActive_(remixer)) return false;
-  const permissions = remixerPermissions_(remixer);
-  return permissions.indexOf('P12') !== -1 || permissions.indexOf(permissionCode) !== -1;
+  // This bot has one dedicated Pasha account, not a general permission marketplace.
+  return ['P1', 'P6', 'P8'].indexOf(String(permissionCode)) !== -1;
 }
 
 function requirePermission_(userId, permissionCode) {
@@ -2028,11 +2620,13 @@ function requirePermission_(userId, permissionCode) {
 function canAccessChannel_(userId, channel) {
   if (!channel) return false;
   if (isOwner_(userId)) return true;
-  if (String(channel.owner_id) === String(userId)) return remixerIsActive_(getRemixer_(userId));
-  const remixer = getRemixer_(userId);
-  if (!remixerIsActive_(remixer)) return false;
-  const ids = parseJson_(remixer.channel_ids_json, []);
-  return Array.isArray(ids) && ids.indexOf(String(channel.channel_id)) !== -1;
+  if (!isPashaUser_(userId) || !hasPermission_(userId, 'P1')) return false;
+  const ownerId = String(getOwnerId_() || '');
+  const pashaId = getPashaUserId_();
+  const settings = parseJson_(channel.settings_json, {});
+  return String(channel.owner_id || '') === ownerId
+    || String(channel.owner_id || '') === pashaId
+    || settings.pasha_shared === true;
 }
 
 function ownsChannel_(userId, channel) {
@@ -2042,6 +2636,28 @@ function ownsChannel_(userId, channel) {
 function canManageChannel_(userId, channel) {
   if (isOwner_(userId)) return Boolean(channel);
   return hasPermission_(userId, 'P2') && ownsChannel_(userId, channel);
+}
+
+function canManageMembershipChannel_(userId, channel) {
+  if (!channel) return false;
+  if (isOwner_(userId)) return true;
+  if (!hasPermission_(userId, 'P8') || !canAccessChannel_(userId, channel)) return false;
+  const channelOwnerId = String(channel.owner_id || '');
+  return channelOwnerId === String(getOwnerId_() || '') || channelOwnerId === getPashaUserId_();
+}
+
+function canManageRemix_(userId, remix) {
+  if (!remix) return false;
+  if (isOwner_(userId)) return true;
+  if (!hasPermission_(userId, 'P1')) return false;
+  const channel = getRecord_('Channels', String(remix.channel_id || ''));
+  if (!channel || String(channel.status || '') !== 'active' || !canAccessChannel_(userId, channel)) return false;
+  const remixOwnerId = String(remix.owner_id || '');
+  const ownerId = String(getOwnerId_() || '');
+  const pashaId = getPashaUserId_();
+  const channelOwnerId = String(channel.owner_id || '');
+  return remixOwnerId === ownerId || remixOwnerId === pashaId
+    || (!remixOwnerId && (channelOwnerId === ownerId || channelOwnerId === pashaId));
 }
 
 function listAccessibleChannels_(userId) {
@@ -2254,7 +2870,11 @@ function handleSessionInput_(message, session) {
       case 'upload_remix': return handleUploadSession_(message, session);
       case 'schedule_remix': return handleScheduleRemixInput_(message, session);
       case 'delete_remix': return handleDeleteRemixInput_(message, session);
-      case 'owner_add_remixer': return handleOwnerAddRemixerInput_(message, session);
+      case 'manage_remixes': return handleManageRemixesInput_(message, session);
+      case 'edit_remix': return handleEditRemixInput_(message, session);
+      case 'import_remix': return handleRemixForwardImport_(message, session);
+      case 'owner_configure_pasha': return handleConfigurePashaInput_(message, session);
+      case 'owner_disable_pasha': return handleDisablePashaInput_(message, session);
       case 'owner_edit_permissions': return handlePermissionEditInput_(message, session);
       case 'owner_disable_remixer': return handleDisableRemixerInput_(message, session);
       case 'set_user_status': return handleSetUserStatusInput_(message, session);
@@ -2264,6 +2884,7 @@ function handleSessionInput_(message, session) {
       case 'artist_filter': return handleArtistFilterInput_(message, session);
       case 'ad_create': return handleAdCreateInput_(message, session);
       case 'add_membership': return handleMembershipInput_(message, session);
+      case 'edit_membership': return handleEditMembershipInput_(message, session);
       case 'remove_membership': return handleRemoveMembershipInput_(message, session);
       case 'broadcast_create': return handleBroadcastInput_(message, session);
       case 'vip_purchase': return handleVipPurchaseInput_(message, session);
@@ -2272,10 +2893,7 @@ function handleSessionInput_(message, session) {
       case 'support_ticket': return handleSupportTicketInput_(message, session);
       case 'support_reply': return handleSupportReplyInput_(message, session);
       case 'browse': return handleBrowseSelection_(message, session);
-      case 'remix_detail':
-        if (String(message.text || '').trim() === '⬇️ دریافت موزیک') return downloadCurrentRemix_(chatId, userId);
-        if (String(message.text || '').trim().indexOf('⭐') === 0) return toggleCurrentFavorite_(chatId, userId);
-        return showRemixDetails_(chatId, userId, getRecord_('Remixes', session.data.remix_id));
+      case 'remix_detail': return handleRemixDetailInput_(message, session);
       default:
         clearSession_(userId);
         sendPlatformText_(chatId, 'وضعیت قبلی قابل ادامه نیست؛ منو دوباره باز شد.', mainKeyboard_(userId));
@@ -2284,6 +2902,93 @@ function handleSessionInput_(message, session) {
     logError_('handleSessionInput_', error, '');
     sendPlatformText_(chatId, 'خطا: ' + safeErrorMessage_(error) + '\nاطلاعات واردشده حفظ شد؛ می‌توانید دوباره تلاش کنید یا /cancel بفرستید.');
   }
+}
+
+function handleConfigurePashaInput_(message, session) {
+  const ownerId = String(message.from.id);
+  const chatId = message.chat.id;
+  if (!isOwner_(ownerId)) return showAccessDenied_(chatId);
+  const text = String(message.text || '').trim();
+  const data = session.data || {};
+
+  if (session.step === 'telegram_id') {
+    if (!/^\d{1,20}$/.test(text) || /^0+$/.test(text) || !Number.isSafeInteger(Number(text)) || text === ownerId) {
+      return sendPlatformText_(chatId, 'آیدی Pasha باید یک شناسهٔ عددی معتبر و متفاوت از سازنده باشد.');
+    }
+    if (!getRecord_('Users', text)) return sendPlatformText_(chatId, 'این حساب هنوز ربات را شروع نکرده است؛ ابتدا از Pasha بخواهید /start را بزند.');
+    data.telegram_id = text;
+    const currentPashaId = getPashaUserId_();
+    if (currentPashaId && currentPashaId !== text) {
+      data.previous_pasha_id = currentPashaId;
+      saveSession_(ownerId, 'owner_configure_pasha', 'confirm', data);
+      return sendPlatformText_(chatId, 'حساب Pasha از ' + currentPashaId + ' به ' + text + ' تغییر کند؟ حساب قبلی دسترسی پنل را از دست می‌دهد؛ ریمیکس‌ها و کانال مشترک حفظ می‌شوند.', replyKeyboard_([
+        ['✅ تأیید تغییر Pasha'], ['❌ لغو عملیات']
+      ]));
+    }
+    return savePashaAccount_(chatId, ownerId, data.telegram_id);
+  }
+
+  if (session.step === 'confirm') {
+    if (text !== '✅ تأیید تغییر Pasha') return sendPlatformText_(chatId, 'برای تغییر حساب، «✅ تأیید تغییر Pasha» را بزنید یا عملیات را لغو کنید.');
+    if (String(data.previous_pasha_id || '') !== getPashaUserId_()) return sendPlatformText_(chatId, 'تنظیم Pasha هم‌زمان تغییر کرده است؛ دوباره از منوی مدیریت Pasha شروع کنید.');
+    return savePashaAccount_(chatId, ownerId, data.telegram_id);
+  }
+}
+
+function savePashaAccount_(chatId, ownerId, pashaId) {
+  const id = String(pashaId || '');
+  const previousPashaId = getPashaUserId_();
+  if (!id || id === String(ownerId) || !getRecord_('Users', id)) return sendPlatformText_(chatId, 'حساب Pasha معتبر نیست یا هنوز ربات را شروع نکرده است.');
+
+  if (previousPashaId && previousPashaId !== id) {
+    const oldRemixer = getRemixer_(previousPashaId);
+    if (oldRemixer) {
+      oldRemixer.status = 'inactive';
+      oldRemixer.permissions_json = '[]';
+      saveRecord_('Remixers', oldRemixer);
+      notifyUserPanelChanged_(previousPashaId, 'دسترسی پنل Pasha به حساب دیگری منتقل شد؛ ریمیکس‌ها و سوابق شما حفظ شده‌اند.');
+    }
+  }
+
+  const previous = getRemixer_(id);
+  const remixer = {
+    telegram_id: id,
+    display_name: 'Pasha',
+    title: 'ریمیکسر اختصاصی',
+    plan: 'dedicated',
+    permissions_json: JSON.stringify(['P1', 'P6', 'P8']),
+    channel_ids_json: previous && previous.channel_ids_json ? previous.channel_ids_json : '[]',
+    status: 'active',
+    starts_at: previous && previous.starts_at ? previous.starts_at : new Date(),
+    expires_at: '',
+    created_at: previous && previous.created_at ? previous.created_at : new Date(),
+    created_by: String(ownerId)
+  };
+  saveRecord_('Remixers', remixer);
+  upsertSetting_(getSpreadsheet_(), 'PASHA_USER_ID', id);
+  logActivity_(ownerId, 'pasha', previous ? 'update' : 'configure', id, 'ok', { permissions: ['P1', 'P6', 'P8'] });
+  clearSession_(ownerId);
+  notifyUserPanelChanged_(id, '✅ پنل اختصاصی Pasha فعال شد. کانال‌های متصل‌شده توسط سازنده و آرشیو ریمیکس‌ها با او به‌اشتراک گذاشته شده‌اند.');
+  return sendPlatformText_(chatId, '✅ دسترسی اختصاصی Pasha ذخیره شد. از این پس همان کانال و آرشیو مشترک در پنل او در دسترس است.', ownerKeyboard_());
+}
+
+function handleDisablePashaInput_(message, session) {
+  const ownerId = String(message.from.id);
+  if (!isOwner_(ownerId)) return showAccessDenied_(message.chat.id);
+  if (session.step !== 'confirm') return sendPlatformText_(message.chat.id, 'مرحلهٔ غیرفعال‌سازی Pasha نامشخص است.');
+  const text = String(message.text || '').trim();
+  const data = session.data || {};
+  if (text !== '✅ تأیید غیرفعال‌سازی Pasha') return sendPlatformText_(message.chat.id, 'برای ادامه «✅ تأیید غیرفعال‌سازی Pasha» را بزنید یا /cancel کنید.');
+  if (String(data.telegram_id || '') !== getPashaUserId_()) return showAccessDenied_(message.chat.id);
+  const remixer = getRemixer_(data.telegram_id);
+  if (!remixer) return sendPlatformText_(message.chat.id, 'حساب Pasha دیگر پیدا نشد.');
+  remixer.status = 'inactive';
+  remixer.permissions_json = '[]';
+  saveRecord_('Remixers', remixer);
+  logActivity_(ownerId, 'pasha', 'deactivate', data.telegram_id, 'ok', {});
+  clearSession_(ownerId);
+  notifyUserPanelChanged_(data.telegram_id, 'دسترسی پنل Pasha غیرفعال شد؛ ریمیکس‌ها و کانال مشترک حفظ شده‌اند.');
+  return sendPlatformText_(message.chat.id, '✅ دسترسی پنل Pasha غیرفعال شد؛ داده‌ها و آرشیو مشترک دست‌نخورده ماندند.', ownerKeyboard_());
 }
 
 function handleOwnerAddRemixerInput_(message, session) {
@@ -2605,7 +3310,7 @@ function editCurrentSession_(chatId, userId) {
 const BROADCAST_BATCH_SIZE_ = 100;
 const BROADCAST_CHECKPOINT_INTERVAL_ = 10;
 const BROADCAST_MAX_RUNTIME_MS_ = 4 * 60 * 1000;
-const BROADCAST_SLEEP_MS_ = 50;
+const BROADCAST_SLEEP_MS_ = 100;
 
 function enqueueForwardJob_(createdBy, ownerId, channelId, messageId, remixId, demoMessageId) {
   appendRecord_('BroadcastQueue', {
@@ -2672,24 +3377,42 @@ function handleBroadcastInput_(message, session) {
   }
 }
 
+function forwardChannelMessageTo_(job, chatId, messageId, markup) {
+  const forwarded = telegramRequest_('forwardMessage', {
+    chat_id: chatId,
+    from_chat_id: job.channel_id,
+    message_id: Number(messageId)
+  });
+  if (!markup || !Array.isArray(markup.inline_keyboard) || !markup.inline_keyboard.length) return forwarded;
+  if (!forwarded || !forwarded.message_id) throw new Error('فوروارد پیام برای افزودن دکمه شناسهٔ پیام برنگرداند.');
+
+  try {
+    telegramRequest_('editMessageReplyMarkup', {
+      chat_id: chatId,
+      message_id: Number(forwarded.message_id),
+      reply_markup: markup
+    });
+  } catch (ignored) {
+    // forwardMessage cannot accept reply_markup. Try editing the bot-sent forward;
+    // if Telegram rejects that, keep the genuine forward and reply with a button.
+    telegramRequest_('sendMessage', {
+      chat_id: chatId,
+      text: '⬇️ دریافت موزیک کامل',
+      reply_parameters: { message_id: Number(forwarded.message_id) },
+      reply_markup: markup
+    });
+  }
+  return forwarded;
+}
+
 function broadcastMessageTo_(job, chatId, forwardMarkup) {
   if (job.kind === 'forward') {
-    if (!forwardMarkup) throw new Error('صف بازنشر ریمیکس نامعتبر است.');
-    const copy = function (messageId, markup) {
-      const payload = {
-        chat_id: chatId,
-        from_chat_id: job.channel_id,
-        message_id: Number(messageId)
-      };
-      if (markup) payload.reply_markup = markup;
-      return telegramRequest_('copyMessage', payload);
-    };
     const demoId = String(job.demo_message_id || '');
     if (demoId && demoId !== String(job.message_id)) {
-      copy(job.message_id, null);
-      return copy(demoId, forwardMarkup);
+      forwardChannelMessageTo_(job, chatId, job.message_id, null);
+      return forwardChannelMessageTo_(job, chatId, demoId, forwardMarkup);
     }
-    return copy(job.message_id, forwardMarkup);
+    return forwardChannelMessageTo_(job, chatId, job.message_id, forwardMarkup);
   }
   const payload = { chat_id: chatId };
   if (job.text) payload.caption = job.text;
@@ -2717,18 +3440,18 @@ function runBroadcastQueue_() {
     if (!jobs.length) return;
     const users = listRecords_('Users'); // append-only row order keeps the cursor stable between runs.
     const job = jobs[0];
-    const neededPermission = job.kind === 'forward' ? 'P1' : 'P7';
     const jobOwnerId = String(job.owner_id || '');
     const createdBy = String(job.created_by || job.owner_id || '');
-    const creatorInScope = isOwner_(createdBy) || createdBy === jobOwnerId;
-    const creatorAuthorized = isOwner_(createdBy) ||
-      (createdBy === jobOwnerId && hasPermission_(createdBy, neededPermission));
-    if (!creatorInScope || !creatorAuthorized) {
+    const forwardRemix = job.kind === 'forward' ? getRecord_('Remixes', String(job.remix_id)) : null;
+    const creatorAuthorized = job.kind === 'forward'
+      ? Boolean(forwardRemix && String(forwardRemix.owner_id) === jobOwnerId && canManageRemix_(createdBy, forwardRemix))
+      : Boolean(isOwner_(createdBy) && jobOwnerId === String(getOwnerId_()));
+    if (!creatorAuthorized) {
       job.status = 'failed';
       job.updated_at = new Date();
       saveRecord_('BroadcastQueue', job);
       logActivity_('system', 'broadcast', 'permission_expired', job.job_id, 'failed', {
-        owner_id: jobOwnerId, created_by: createdBy, permission: neededPermission
+        owner_id: jobOwnerId, created_by: createdBy, kind: job.kind
       });
       return;
     }
@@ -2847,10 +3570,7 @@ function runPublishQueue_() {
       }
       const ownerId = String(remix.owner_id);
       const createdBy = String(job.created_by || ownerId);
-      const creatorInScope = isOwner_(createdBy) || createdBy === ownerId;
-      const creatorAuthorized = isOwner_(createdBy) ||
-        (createdBy === ownerId && hasPermission_(createdBy, 'P1'));
-      if (!creatorInScope || !creatorAuthorized) {
+      if (!canManageRemix_(createdBy, remix)) {
         job.status = 'failed';
         saveRecord_('PublishQueue', job);
         logActivity_('system', 'publish_queue', 'permission_expired', job.job_id, 'failed', {
@@ -2858,7 +3578,7 @@ function runPublishQueue_() {
         });
         return;
       }
-      publishRemix_(Number(ownerId), ownerId, remix.remix_id);
+      publishRemix_(Number(createdBy), createdBy, remix.remix_id);
       const current = getRecord_('Remixes', String(remix.remix_id));
       job.status = current && current.status === 'published' ? 'completed' : 'failed';
       saveRecord_('PublishQueue', job);
@@ -2908,6 +3628,7 @@ function showBroadcastStatus_(chatId, userId) {
 
 const MAX_ARTISTS_PER_REMIX_ = 8;
 const MAX_ARTIST_NAME_LENGTH_ = 60;
+const MAX_ADDITIONAL_POST_LINKS_ = 8;
 const MAX_ARTIST_SUGGESTIONS_ = 20;
 const PUBLIC_ARTIST_PAGE_SIZE_ = 20;
 const DELETE_REMIX_PAGE_SIZE_ = 10;
@@ -3049,11 +3770,18 @@ function isSafeHttpsUrl_(value) {
 }
 
 function linkHostLabel_(url) {
-  return String(url || '').replace(/^https:\/\/(?:www\.)?/i, '').split(/[/?#]/)[0] || 'لینک';
+  const host = String(url || '').replace(/^https:\/\/(?:www\.)?/i, '').split(/[/?#]/)[0].toLowerCase();
+  if (!host) return 'لینک';
+  if (host === 'youtu.be' || host === 'youtube.com' || /\.youtube\.com$/.test(host)) return 'YouTube';
+  if (host === 'soundcloud.com' || /\.soundcloud\.com$/.test(host)) return 'SoundCloud';
+  if (host === 'instagram.com' || /\.instagram\.com$/.test(host)) return 'Instagram';
+  if (host === 'spotify.com' || /\.spotify\.com$/.test(host)) return 'Spotify';
+  return host;
 }
 
 function parsePostLinkInput_(text) {
   const lines = String(text || '').replace(/\r/g, '').split('\n').map(function (line) { return line.trim(); }).filter(Boolean);
+  if (lines.length > MAX_ADDITIONAL_POST_LINKS_) return null;
   const links = [];
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index];
@@ -3112,23 +3840,81 @@ function handleAddChannelInput_(message, session) {
     saveSession_(userId, 'add_channel', 'description', data);
     return sendPlatformText_(chatId, 'توضیح کانال را بفرستید یا رد کنید.', sessionKeyboard_({ state: 'add_channel', step: 'description' }));
   }
+  if (session.step === 'confirm_pasha_share') {
+    if (!isOwner_(userId)) return showAccessDenied_(chatId);
+    if (value === '❌ لغو عملیات') {
+      clearSession_(userId);
+      return sendPlatformText_(chatId, 'اشتراک کانال لغو شد.', ownerKeyboard_());
+    }
+    if (value !== '✅ اشتراک با آرشیو Pasha') {
+      return sendPlatformText_(chatId, 'برای تأیید اشتراک کانال با آرشیو Pasha دکمهٔ تأیید را بزنید یا لغو کنید.', replyKeyboard_([
+        ['✅ اشتراک با آرشیو Pasha'], ['❌ لغو عملیات']
+      ]));
+    }
+    const pashaId = getPashaUserId_();
+    const pasha = pashaId ? getRemixer_(pashaId) : null;
+    if (!pasha || !remixerIsActive_(pasha)) {
+      clearSession_(userId);
+      return sendPlatformText_(chatId, 'حساب Pasha فعال نیست؛ ابتدا آن را در تنظیمات Pasha فعال کنید و سپس کانال را به اشتراک بگذارید.', ownerKeyboard_());
+    }
+    const existingChannel = getRecord_('Channels', String(data.channel_id));
+    const expectedOwnerId = String(data.existing_owner_id || '');
+    if (!existingChannel || !expectedOwnerId || String(existingChannel.owner_id || '') !== expectedOwnerId
+        || expectedOwnerId === String(getOwnerId_()) || expectedOwnerId === pashaId) {
+      clearSession_(userId);
+      return sendPlatformText_(chatId, 'مالکیت کانال از زمان بررسی تغییر کرده است؛ اتصال را دوباره آغاز کنید.', ownerKeyboard_());
+    }
+    const settings = parseJson_(existingChannel.settings_json, {});
+    settings.pasha_shared = true;
+    if (data.username) settings.username = data.username;
+    existingChannel.settings_json = JSON.stringify(settings);
+    existingChannel.status = 'active';
+    existingChannel.updated_at = new Date();
+    saveRecord_('Channels', existingChannel);
+    logActivity_(userId, 'channel', 'share_with_pasha', existingChannel.channel_id, 'ok', { previous_owner_id: expectedOwnerId });
+    clearSession_(userId);
+    return sendPlatformText_(chatId,
+      '✅ کانال «' + (existingChannel.display_name || existingChannel.channel_id) + '» به آرشیو Pasha هم اضافه شد. مالکیت اصلی حفظ شد و ریمیکس‌های قبلی حساب دیگر برای Pasha نمایش داده نمی‌شوند.',
+      ownerKeyboard_()
+    );
+  }
   if (session.step === 'description') {
     data.description = value === '⏭ رد کردن' ? '' : value;
     const existingChannel = getRecord_('Channels', String(data.channel_id));
-    if (existingChannel && String(existingChannel.owner_id) !== userId) {
+    const existingOwnerId = String(existingChannel && existingChannel.owner_id || '');
+    const canOwnerAdoptPashaChannel = isOwner_(userId) && existingChannel && existingOwnerId === getPashaUserId_();
+    const canOwnerAdoptUnownedChannel = isOwner_(userId) && existingChannel && !existingOwnerId;
+    if (existingChannel && existingOwnerId !== userId && !canOwnerAdoptPashaChannel && !canOwnerAdoptUnownedChannel) {
+      if (isOwner_(userId)) {
+        const pashaId = getPashaUserId_();
+        const pasha = pashaId ? getRemixer_(pashaId) : null;
+        if (!pasha || !remixerIsActive_(pasha)) {
+          clearSession_(userId);
+          return sendPlatformText_(chatId, 'این کانال به حساب دیگری متصل است و حساب Pasha فعال نیست. ابتدا Pasha را فعال کنید تا کانال را با حفظ مالکیت به آرشیو مشترک اضافه کنید.');
+        }
+        data.existing_owner_id = existingOwnerId;
+        saveSession_(userId, 'add_channel', 'confirm_pasha_share', data);
+        return sendPlatformText_(chatId,
+          'این کانال به حساب دیگری متصل است. اگر تأیید کنید، مالکیت کانال و ریمیکس‌های فعلی حساب دیگر حفظ می‌شود؛ Pasha فقط می‌تواند ریمیکس‌های آرشیو مشترک را در این کانال منتشر و مدیریت کند. قوانین عضویت فعلی کانال نیز برای دانلودها باقی می‌مانند. ادامه می‌دهید؟',
+          replyKeyboard_([
+            ['✅ اشتراک با آرشیو Pasha'], ['❌ لغو عملیات']
+          ])
+        );
+      }
       clearSession_(userId);
-      return sendPlatformText_(chatId, 'این کانال قبلاً به حساب دیگری متصل شده است. برای جلوگیری از تداخل tenant، اتصال مجدد انجام نشد.');
+      return sendPlatformText_(chatId, 'این کانال قبلاً به حساب دیگری متصل شده است. فقط سازنده می‌تواند آن را با تأیید و بدون انتقال مالکیت به آرشیو مشترک Pasha اضافه کند.');
     }
-    const channel = {
+    const oldSettings = parseJson_(existingChannel && existingChannel.settings_json, {});
+    const channel = Object.assign({}, existingChannel || {}, {
       channel_id: String(data.channel_id),
-      owner_id: userId,
+      owner_id: isOwner_(userId) ? String(getOwnerId_()) : String(existingChannel && existingChannel.owner_id || userId),
       display_name: data.display_name || data.telegram_title || data.channel_id,
       description: data.description || '',
       status: 'active',
-      settings_json: JSON.stringify({ username: data.username || '', signature: '', hashtags: '', auto_publish: false }),
-      created_at: new Date(),
+      settings_json: JSON.stringify(Object.assign({}, oldSettings, { username: data.username || oldSettings.username || '' })),
+      created_at: existingChannel && existingChannel.created_at ? existingChannel.created_at : new Date(),
       updated_at: new Date()
-    };
+    });
     saveRecord_('Channels', channel);
     if (!isOwner_(userId)) {
       const remixer = getRemixer_(userId);
@@ -3159,9 +3945,12 @@ function startRemixUpload_(chatId, userId) {
   if (!isOwner_(userId) && !hasPermission_(userId, 'P1')) return showAccessDenied_(chatId);
   const channels = listAccessibleChannels_(userId);
   if (!channels.length) {
-    return sendPlatformText_(chatId, 'ابتدا باید کانال متصل داشته باشید. اگر مجوز P2 دارید، «مدیریت کانال‌ها ← افزودن کانال» را اجرا کنید؛ در غیر این صورت از سازنده بخواهید کانال را متصل کند.', remixerKeyboard_(userId));
+    const prompt = isPashaUser_(userId)
+      ? 'هنوز کانال مشترکی برای ریمیکس در دسترس نیست. از سازنده بخواهید کانال را متصل کند؛ اگر کانال قبلاً زیر حساب دیگری ثبت شده، سازنده می‌تواند آن را با تأیید به آرشیو Pasha هم اضافه کند.'
+      : 'ابتدا باید کانال متصل داشته باشید. از مسیر «مدیریت کانال‌ها ← افزودن کانال» کانال را متصل کنید یا از سازنده بخواهید آن را در آرشیو مشترک قرار دهد.';
+    return sendPlatformText_(chatId, prompt, remixerKeyboard_(userId));
   }
-  const data = { owner_id: String(userId), channel_id: '' };
+  const data = { owner_id: String(getOwnerId_() || userId), channel_id: '' };
   if (channels.length === 1) {
     data.channel_id = String(channels[0].channel_id);
     saveSession_(userId, 'upload_remix', 'title', data);
@@ -3214,7 +4003,8 @@ function handleUploadSession_(message, session) {
       rememberArtistNames_(data.owner_id || userId, userId, selected);
       const remixer = getRemixer_(userId);
       data.remixer_name = remixer && remixer.display_name ? remixer.display_name : '';
-      return advanceUpload_(chatId, userId, 'remixer_name', data, 'نام ریمیکسر را وارد کنید' + (data.remixer_name ? ' یا «⏭ رد کردن» برای استفاده از «' + data.remixer_name + '».' : '.'));
+      return advanceUpload_(chatId, userId, 'remixer_name', data,
+        'نام ریمیکسر را وارد کنید' + (data.remixer_name ? ' یا «⏭ رد کردن» برای استفاده از «' + data.remixer_name + '».' : '.'));
     }
     const marker = text.indexOf('. ');
     if (marker > 0 && (text.indexOf('✅ ') === 0 || text.indexOf('▫️ ') === 0)) {
@@ -3243,8 +4033,8 @@ function handleUploadSession_(message, session) {
     return appendUploadArtists_(chatId, userId, data, manualNames);
   }
   if (step === 'remixer_name') {
-    if (!text) return sendPlatformText_(chatId, 'نام ریمیکسر را وارد کنید.');
-    if (text !== '⏭ رد کردن') data.remixer_name = text;
+    if (!text && !data.remixer_name) return sendPlatformText_(chatId, 'نام ریمیکسر را وارد کنید یا «⏭ رد کردن» را بزنید.');
+    if (text && text !== '⏭ رد کردن') data.remixer_name = truncateText_(text, 80);
     return advanceUpload_(chatId, userId, 'description', data, 'توضیحات موزیک (اختیاری) را بفرستید یا رد کنید.');
   }
   if (step === 'description') {
@@ -3265,13 +4055,13 @@ function handleUploadSession_(message, session) {
     if (text === '⏭ رد کردن') data.remixer_telegram = '';
     else if (!normalizeTelegramProfileLink_(text)) return sendPlatformText_(chatId, 'آیدی را به شکل @username یا لینک https://t.me/username بفرستید، یا رد کنید.');
     else data.remixer_telegram = text;
-    return advanceUpload_(chatId, userId, 'additional_links', data, 'لینک‌های اضافی را هرکدام در یک خط بفرستید؛ می‌توانید بنویسید «نام لینک | https://example.com».');
+    return advanceUpload_(chatId, userId, 'additional_links', data, 'تا ۸ لینک اضافی را هرکدام در یک خط بفرستید؛ مثلاً «YouTube | https://youtube.com/…» یا «SoundCloud | https://soundcloud.com/…».');
   }
   if (step === 'additional_links') {
     if (text === '⏭ رد کردن') data.additional_links = [];
     else {
       const links = parsePostLinkInput_(message.text || '');
-      if (!links || !links.length) return sendPlatformText_(chatId, 'هر خط باید یک URL با https:// باشد؛ برای عنوان سفارشی از قالب «Spotify | https://... » استفاده کنید.');
+      if (!links || !links.length) return sendPlatformText_(chatId, 'حداکثر ۸ لینک HTTPS معتبر بفرستید؛ هر خط به‌شکل «نام لینک | https://example.com» باشد.');
       data.additional_links = links;
     }
     return advanceUpload_(chatId, userId, 'cover', data, 'کاور را به‌شکل عکس یا ویدیو بفرستید، یا «بدون کاور» را انتخاب کنید.');
@@ -3305,6 +4095,8 @@ function handleUploadSession_(message, session) {
     data.audio_file_id = audio.file_id;
     data.audio_file_name = audio.file_name || audio.title || '';
     data.audio_duration = audio.duration || '';
+    data.audio_media_type = message.audio ? 'audio' : 'document';
+    data.audio_post_mode = '';
     if (!isOwner_(userId) && !hasPermission_(userId, 'P9')) {
       data.demo_mode = 'none';
       return advanceUpload_(chatId, userId, 'ad_id', data, 'شناسهٔ تبلیغ فعال را وارد کنید یا رد کنید.');
@@ -3397,19 +4189,49 @@ function isAudioDocument_(document) {
   return mime.indexOf('audio/') === 0 || /\.(mp3|m4a|aac|ogg|oga|wav|flac)$/i.test(name);
 }
 
+function allocateRemixPublicCode_() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(1000)) throw new Error('تخصیص کد ریمیکس موقتاً مشغول است؛ دوباره تلاش کنید.');
+  try {
+    let highestExisting = 0;
+    listRecords_('Remixes').forEach(function (remix) {
+      const code = Number(String(remix.public_code || '').trim());
+      if (Number.isSafeInteger(code) && code > highestExisting) highestExisting = code;
+    });
+    const configuredNext = Number(getSetting_('NEXT_REMIX_PUBLIC_CODE'));
+    const nextCode = Math.max(Number.isSafeInteger(configuredNext) && configuredNext > 0 ? configuredNext : 1, highestExisting + 1);
+    upsertSetting_(getSpreadsheet_(), 'NEXT_REMIX_PUBLIC_CODE', String(nextCode + 1));
+    return String(nextCode);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function ensureRemixPublicCode_(remix) {
+  if (!remix) return '';
+  const existingCode = String(remix.public_code || '').trim();
+  if (existingCode) return existingCode;
+  remix.public_code = allocateRemixPublicCode_();
+  saveRecord_('Remixes', remix);
+  return String(remix.public_code);
+}
+
 function saveRemixDraft_(userId, data) {
   if (!isOwner_(userId) && !hasPermission_(userId, 'P1')) throw new Error('مجوز ساخت ریمیکس را ندارید.');
-  if (data.remix_id) {
-    const existing = getRecord_('Remixes', String(data.remix_id));
-    if (!existing || (!isOwner_(userId) && String(existing.owner_id) !== String(userId)) || existing.status !== 'draft') {
-      throw new Error('پیش‌نویس قابل‌ویرایش پیدا نشد یا مالکیت آن با این حساب مطابقت ندارد.');
-    }
+  const existing = data.remix_id ? getRecord_('Remixes', String(data.remix_id)) : null;
+  if (data.remix_id && (!existing || !canManageRemix_(userId, existing) || existing.status !== 'draft')) {
+    throw new Error('پیش‌نویس قابل‌ویرایش پیدا نشد یا دسترسی آن با این حساب مطابقت ندارد.');
   }
   const channel = getRecord_('Channels', String(data.channel_id));
   if (!channel || channel.status !== 'active' || !canAccessChannel_(userId, channel)) throw new Error('کانال مقصد دیگر در دسترس نیست.');
+  const remixOwnerId = existing && existing.owner_id
+    ? String(existing.owner_id)
+    : String(isPashaUser_(userId) ? (getOwnerId_() || userId) : (channel.owner_id || getOwnerId_() || userId));
+  const now = new Date();
   const remix = {
     remix_id: data.remix_id || newId_(),
-    owner_id: String(userId),
+    public_code: String(existing && existing.public_code || allocateRemixPublicCode_()),
+    owner_id: remixOwnerId,
     channel_id: String(data.channel_id),
     title: data.title || '',
     artist: parseArtistNames_(data.artist || '').join('\n'),
@@ -3425,6 +4247,8 @@ function saveRemixDraft_(userId, data) {
     audio_file_id: data.audio_file_id || '',
     audio_file_name: data.audio_file_name || '',
     audio_duration: data.audio_duration || '',
+    audio_media_type: data.audio_file_id ? (data.audio_media_type === 'document' ? 'document' : 'audio') : '',
+    audio_post_mode: data.audio_file_id && data.audio_post_mode === 'channel_post' ? 'channel_post' : '',
     demo_file_id: data.demo_file_id || '',
     demo_mode: data.demo_mode || 'none',
     ad_id: data.ad_id || '',
@@ -3434,9 +4258,12 @@ function saveRemixDraft_(userId, data) {
     demo_message_id: '',
     demo_media_type: data.demo_file_id ? (data.demo_media_type === 'voice' ? 'voice' : 'audio') : '',
     published_media_type: '',
-    created_at: new Date(),
-    published_at: '',
-    downloads_total: 0
+    created_at: existing && existing.created_at ? existing.created_at : now,
+    published_at: existing && existing.published_at ? existing.published_at : '',
+    downloads_total: Number(existing && existing.downloads_total || 0),
+    created_by: existing && existing.created_by ? existing.created_by : String(userId),
+    updated_at: now,
+    updated_by: String(userId)
   };
   saveRecord_('Remixes', remix);
   rememberArtistNames_(remix.owner_id, userId, parseArtistNames_(remix.artist));
@@ -3445,32 +4272,23 @@ function saveRemixDraft_(userId, data) {
 }
 
 function showRemixPreview_(chatId, userId, data) {
-  const ad = data.ad_id ? getRecord_('Ads', data.ad_id) : null;
-  const links = (data.additional_links || []).map(function (link) {
-    const parsed = normalizePostLink_(link, 'Link');
-    return parsed ? parsed.label + ': ' + parsed.url : String(link || '');
-  }).filter(Boolean).join('\n');
-  const artists = parseArtistNames_(data.artist || '').map(function (name) { return name + ' — ' + artistHashtag_(name); }).join('\n');
-  const preview = [
-    'پیش‌نمایش انتشار',
-    '🎵 ' + data.title + ' — Remix',
-    '🎤 Artist:\n' + artists,
-    '🎚 Remixer: ' + data.remixer_name,
-    data.description ? '📝 ' + data.description : '',
-    data.instagram_url ? '🔗 Instagram: ' + data.instagram_url : '',
-    data.hashtags || '',
-    data.cover_file_id ? '🖼 کاور عکس: آماده' : data.video_file_id ? '🎬 کاور ویدیویی: آماده' : '🖼 کاور: ندارد',
-    data.video_url ? '🔗 ویدیوی مکمل: ' + data.video_url : '',
-    data.demo_mode === 'manual' ? '🎧 دمو: آماده (' + (data.demo_media_type === 'voice' ? 'Voice' : 'Audio') + ')' : '🎧 دمو: ندارد',
-    data.access_level === 'vip' ? '👑 دسترسی: VIP' : '🆓 دسترسی: رایگان',
-    links,
-    ad ? '📣 تبلیغ: ' + ad.title : ''
-  ].filter(Boolean).join('\n');
+  const remix = getRecord_('Remixes', String(data && data.remix_id || '')) || data || {};
+  const caption = formatRemixCaption_(remix);
+  const mediaStatus = data.cover_file_id ? '🖼 کاور عکس: آماده' : data.video_file_id ? '🎬 کاور ویدیویی: آماده' : '🖼 کاور: ندارد';
+  const demoStatus = data.demo_mode === 'manual'
+    ? '🎧 دمو: آماده (' + (data.demo_media_type === 'voice' ? 'Voice' : 'Audio') + ')'
+    : '🎧 دمو: ندارد';
+  const accessStatus = data.access_level === 'vip' ? '👑 دسترسی: VIP' : '🆓 دسترسی: رایگان';
   saveSession_(userId, 'upload_remix', 'confirm', data);
-  sendPlatformText_(chatId, preview + '\n\nبرای انتشار تأیید کنید یا لغو کنید.', replyKeyboard_([
-    ['✅ تأیید و انتشار'],
-    ['✏️ ویرایش', '❌ لغو آپلود']
-  ]));
+  return sendPlatformText_(chatId,
+    'پیش‌نمایش انتشار\n\n' + caption + '\n\n' + [mediaStatus, demoStatus, accessStatus].join('\n') +
+      '\n\nبرای انتشار تأیید کنید یا لغو کنید.',
+    replyKeyboard_([
+      ['✅ تأیید و انتشار'],
+      ['✏️ ویرایش', '❌ لغو آپلود']
+    ]),
+    { parse_mode: 'HTML' }
+  );
 }
 
 function escapeHtml_(value) {
@@ -3485,102 +4303,125 @@ function captionVisibleText_(html) {
     .replace(/&quot;/g, '"').replace(/&#39;/g, "'");
 }
 
-function formatRemixCaption_(remix) {
-  const channel = getRecord_('Channels', String(remix.channel_id));
+function remixChannelUsername_(channel) {
   const settings = parseJson_(channel && channel.settings_json, {});
-  const ad = remix.ad_id ? getRecord_('Ads', String(remix.ad_id)) : null;
+  const value = String(settings.username || channel && channel.username || '').trim().replace(/^@/, '');
+  return /^[A-Za-z0-9_]{5,32}$/.test(value) ? value : '';
+}
+
+function artistHashtagSearchUrl_(hashtag) {
+  const tag = String(hashtag || '').replace(/^#/, '');
+  return 'https://search.eitaa.com/?url=tg://search_hashtag?hashtag=' + encodeURIComponent(tag);
+}
+
+function formatDemoCaption_(remix) {
+  const channel = getRecord_('Channels', String(remix.channel_id));
+  const username = remixChannelUsername_(channel);
+  return escapeHtml_(truncateText_(remix.title || '', 120)) + ' - Remix\nChannel : @' + escapeHtml_(username);
+}
+
+function remixByAttribution_(remix) {
+  const profile = normalizeTelegramProfileLink_(remix && remix.remixer_telegram);
+  const username = profile ? profile.url.match(/^https:\/\/t\.me\/([A-Za-z0-9_]{5,32})\/?$/i)[1] : '';
+  const remixerName = String(remix && remix.remixer_name || '').replace(/\s+/g, ' ').trim();
+  const displayName = truncateText_(remixerName || (username ? '@' + username : '—'), 80);
+  const visibleName = escapeHtml_(displayName);
+  return {
+    html: profile
+      ? '<a href="' + escapeHtml_(profile.url) + '">' + visibleName + '</a>'
+      : visibleName,
+    text: displayName
+  };
+}
+
+function formatRemixCaption_(remix) {
   const artists = parseArtistNames_(remix.artist || '').slice(0, MAX_ARTISTS_PER_REMIX_);
-  const title = truncateText_(remix.title || '', 120);
-  const remixerName = truncateText_(remix.remixer_name || '', 60);
-  const channelId = String(remix.channel_id || '');
-  const artistTags = artists.map(artistHashtag_);
-  const artistLines = artists.map(function (artist, index) {
-    return { name: artist, hashtag: artistTags[index] || '' };
-  });
-  const storedTags = [remix.hashtags, settings.hashtags || settings.default_hashtags]
-    .map(function (value) { return String(value || '').trim(); }).filter(Boolean).join(' ');
-  const allTags = [artistTags.filter(Boolean).join(' '), storedTags].filter(Boolean).join(' ');
+  const attribution = remixByAttribution_(remix);
+  const publicCode = String(remix.public_code || remix.remix_id || '—');
   const links = [];
-  if (isSafeHttpsUrl_(remix.instagram_url)) links.push({ label: 'Instagram', url: String(remix.instagram_url).trim() });
-  if (isSafeHttpsUrl_(remix.video_url)) links.push({ label: 'Video', url: String(remix.video_url).trim() });
-  const telegramLink = normalizeTelegramProfileLink_(remix.remixer_telegram);
-  if (telegramLink) links.push(telegramLink);
-  parseJson_(remix.additional_links_json, []).forEach(function (item) {
-    const link = normalizePostLink_(item, 'Link');
-    if (link) links.push(link);
-  });
-  const linksHtml = links.slice(0, 4).map(function (link) {
-    return '<a href="' + escapeHtml_(link.url) + '">' + escapeHtml_(link.label) + '</a>';
-  });
-  const blocks = [
-    { html: '<b>NEW REMIX RELEASE</b>', text: 'NEW REMIX RELEASE' },
-    { html: '<b>' + escapeHtml_(title) + ' – Remix</b>', text: title + ' – Remix' },
-    {
-      html: '<b>Artist:</b>' + (artistLines.length ? '\n' + artistLines.map(function (line) {
-        return escapeHtml_(line.name) + (line.hashtag ? ' — ' + escapeHtml_(line.hashtag) : '');
-      }).join('\n') : '\n—'),
-      text: 'Artist:\n' + (artistLines.map(function (line) {
-        return line.name + (line.hashtag ? ' — ' + line.hashtag : '');
-      }).join('\n') || '—'),
-      compactHtml: '<b>Artist:</b>' + (artistTags.some(Boolean) ? '\n' + artistTags.filter(Boolean).map(escapeHtml_).join('\n') : '\n—'),
-      compactText: 'Artist:\n' + (artistTags.filter(Boolean).join('\n') || '—'),
-      artistBlock: true
-    }
-  ];
+  const seenLinks = Object.create(null);
+  const addLink = function (item) {
+    const link = normalizePostLink_(item, '');
+    if (!link) return;
+    const key = String(link.url).toLowerCase();
+    if (seenLinks[key]) return;
+    seenLinks[key] = true;
+    links.push(link);
+  };
 
-  const description = truncateText_(remix.description || '', 180);
-  if (description) blocks.push({ html: '<b>Details:</b> ' + escapeHtml_(description), text: 'Details: ' + description, optional: 'description' });
-  if (storedTags) blocks.push({ html: escapeHtml_(truncateText_(storedTags, 140)), text: truncateText_(storedTags, 140), optional: 'tags' });
-  if (linksHtml.length) blocks.push({ html: '<b>Links:</b> ' + linksHtml.join(' · '), text: 'Links: ' + linksHtml.map(function (link) { return captionVisibleText_(link); }).join(' · '), optional: 'links' });
+  if (isSafeHttpsUrl_(remix.instagram_url)) addLink({ label: 'Instagram', url: String(remix.instagram_url).trim() });
+  if (isSafeHttpsUrl_(remix.video_url)) {
+    const hostLabel = linkHostLabel_(remix.video_url);
+    const knownService = ['YouTube', 'SoundCloud', 'Instagram', 'Spotify'].indexOf(hostLabel) !== -1;
+    addLink({ label: knownService ? hostLabel : 'Video', url: String(remix.video_url).trim() });
+  }
+  parseJson_(remix.additional_links_json, []).forEach(addLink);
 
-  if (settings.caption_template) {
-    const templateHtmlValues = {
-      '{{title}}': escapeHtml_(title),
-      '{{artist}}': artists.map(escapeHtml_).join('\n'),
-      '{{remixer}}': escapeHtml_(remixerName),
-      '{{description}}': escapeHtml_(description),
-      '{{hashtags}}': escapeHtml_(allTags),
-      '{{channel_id}}': escapeHtml_(channelId),
-      '{{links}}': linksHtml.join(' · ')
-    };
-    let template = String(settings.caption_template);
-    Object.keys(templateHtmlValues).forEach(function (token) { template = template.split(token).join(templateHtmlValues[token]); });
-    const plainTemplate = captionVisibleText_(template);
-    if (plainTemplate.trim()) blocks.push({ html: template, text: plainTemplate, optional: 'template' });
-  }
+  const buildCaption = function (compact, tight) {
+    const titleLimit = tight ? 60 : compact ? 80 : 120;
+    const artistLimit = tight ? 18 : compact ? 32 : MAX_ARTIST_NAME_LENGTH_ + 1;
+    const linkLabelLimit = tight ? 16 : compact ? 24 : 32;
+    const title = truncateText_(remix.title || 'Untitled remix', titleLimit);
+    const artistRows = artists.map(function (artist) {
+      const hashtag = artistHashtag_(artist);
+      const display = truncateText_(hashtag || artist, artistLimit);
+      return {
+        html: hashtag
+          ? '<a href="' + escapeHtml_(artistHashtagSearchUrl_(hashtag)) + '">' + escapeHtml_(display) + '</a>'
+          : escapeHtml_(display),
+        text: display
+      };
+    });
+    const linkRows = links.map(function (link) {
+      const serviceLabel = linkHostLabel_(link.url);
+      const isKnownService = ['YouTube', 'SoundCloud', 'Instagram', 'Spotify'].indexOf(serviceLabel) !== -1;
+      const label = truncateText_(isKnownService ? serviceLabel : link.label || serviceLabel, linkLabelLimit);
+      return {
+        html: '🎼 <a href="' + escapeHtml_(link.url) + '"><b>' + escapeHtml_(label) + '</b></a>',
+        text: '🎼 ' + label
+      };
+    });
+    const identityRows = [
+      {
+        html: '🎼 <b>Remix:</b> <b>' + escapeHtml_(title) + '</b>',
+        text: '🎼 Remix: ' + title
+      },
+      {
+        html: '🎧 <b>Remix by:</b> ' + attribution.html,
+        text: '🎧 Remix by: ' + attribution.text
+      },
+      {
+        html: '📥 <b>Code:</b> <code>' + escapeHtml_(publicCode) + '</code>',
+        text: '📥 Code: ' + publicCode
+      },
+      {
+        html: '🎤 <b>Artist:</b> ' + (artistRows.map(function (row) { return row.html; }).join(' &amp; ') || '—'),
+        text: '🎤 Artist: ' + (artistRows.map(function (row) { return row.text; }).join(' & ') || '—')
+      }
+    ];
+    const identityHtml = '<blockquote>' + identityRows.map(function (row) { return row.html; }).join('\n') + '</blockquote>';
+    const identityText = identityRows.map(function (row) { return row.text; }).join('\n');
+    const linksHtml = linkRows.length
+      ? '\n\n<blockquote>' + linkRows.map(function (row) { return row.html; }).join('\n') + '</blockquote>'
+      : '';
+    const linksText = linkRows.length ? '\n\n' + linkRows.map(function (row) { return row.text; }).join('\n') : '';
+    return { html: identityHtml + linksHtml, text: identityText + linksText };
+  };
 
-  if (adIsActive_(ad) && ad.text) {
-    const adText = truncateText_(ad.text, 120);
-    blocks.push({ html: '📣 ' + escapeHtml_(adText), text: '📣 ' + adText, optional: 'ad' });
-  }
-  if (settings.signature) {
-    const signature = truncateText_(settings.signature, 80);
-    blocks.push({ html: escapeHtml_(signature), text: signature, optional: 'signature' });
-  }
-  blocks.push({ html: '<b>Remixer:</b> ' + escapeHtml_(remixerName || '—'), text: 'Remixer: ' + (remixerName || '—') });
-  blocks.push({ html: '<b>Remix Channel ID:</b> <code>' + escapeHtml_(channelId) + '</code>', text: 'Remix Channel ID: ' + channelId });
-
-  ['signature', 'ad', 'template', 'description', 'tags', 'links'].forEach(function (optionalKey) {
-    const visibleLength = blocks.map(function (block) { return block.text; }).join('\n\n').length;
-    if (visibleLength > 950) {
-      const index = blocks.findIndex(function (block) { return block.optional === optionalKey; });
-      if (index >= 0) blocks.splice(index, 1);
-    }
-  });
-  const artistIndex = blocks.findIndex(function (block) { return block.artistBlock; });
-  const visibleLength = blocks.map(function (block) { return block.text; }).join('\n\n').length;
-  if (artistIndex >= 0 && visibleLength > 950) {
-    blocks[artistIndex].html = blocks[artistIndex].compactHtml;
-    blocks[artistIndex].text = blocks[artistIndex].compactText;
-  }
-  return blocks.map(function (block) { return block.html; }).join('\n\n');
+  let caption = buildCaption(false, false);
+  if (caption.text.length > 950) caption = buildCaption(true, false);
+  if (caption.text.length > 950) caption = buildCaption(true, true);
+  return caption.html;
 }
 
 function remixInlineKeyboard_(remix, botUsername) {
-  const rows = [[{
-    text: '⬇️ دریافت موزیک کامل',
-    url: 'https://t.me/' + botUsername + '?start=dl_' + encodeURIComponent(String(remix.remix_id))
-  }]];
+  const rows = [];
+  if (remix && remix.audio_file_id) {
+    rows.push([{
+      text: '⬇️ دریافت موزیک کامل',
+      url: 'https://t.me/' + botUsername + '?start=dl_' + encodeURIComponent(String(remix.remix_id))
+    }]);
+  }
   const ad = remix.ad_id ? getRecord_('Ads', String(remix.ad_id)) : null;
   if (adIsActive_(ad) && ad.target_url && /^https:\/\//i.test(String(ad.target_url))) {
     rows.push([{
@@ -3597,20 +4438,23 @@ function truncateText_(text, limit) {
   return value.slice(0, Math.max(0, limit - 1)) + '…';
 }
 
-function publishRemix_(chatId, actorId, remixId) {
+function publishRemix_(chatId, actorId, remixId, options) {
+  const publishOptions = options || {};
   const remix = getRecord_('Remixes', String(remixId));
   if (!remix || remix.status === 'deleted') return sendPlatformText_(chatId, 'ریمیکس پیدا نشد.');
-  if (!isOwner_(actorId) && (String(remix.owner_id) !== String(actorId) || !hasPermission_(actorId, 'P1'))) return showAccessDenied_(chatId);
+  if (!canManageRemix_(actorId, remix) || (!isOwner_(actorId) && !hasPermission_(actorId, 'P1'))) return showAccessDenied_(chatId);
   if (remix.status !== 'draft' && remix.status !== 'scheduled') {
     return sendPlatformText_(chatId, 'این ریمیکس قبلاً منتشر شده یا در وضعیت قابل‌انتشار نیست. برای جلوگیری از انتشار تکراری، عملیات متوقف شد.');
   }
+  ensureRemixPublicCode_(remix);
   const channel = getRecord_('Channels', String(remix.channel_id));
   if (!channel || channel.status !== 'active' || !canAccessChannel_(actorId, channel)) return sendPlatformText_(chatId, 'کانال مقصد در دسترس نیست یا غیرفعال است.');
   try {
     checkBotChannelAdmin_(channel.channel_id);
     const bot = telegramRequest_('getMe', {});
     if (!bot.username) throw new Error('برای ساخت لینک دانلود، ربات باید username داشته باشد.');
-    const markup = { inline_keyboard: remixInlineKeyboard_(remix, bot.username) };
+    const inlineButtons = remixInlineKeyboard_(remix, bot.username);
+    const markup = inlineButtons.length ? { inline_keyboard: inlineButtons } : null;
     const ad = remix.ad_id ? getRecord_('Ads', remix.ad_id) : null;
     const caption = formatRemixCaption_(remix);
     const hasCoverMedia = Boolean(remix.video_file_id || remix.cover_file_id);
@@ -3632,9 +4476,16 @@ function publishRemix_(chatId, actorId, remixId) {
       const voiceDemo = String(remix.demo_media_type || 'audio') === 'voice';
       const payload = { chat_id: channel.channel_id, caption: caption, parse_mode: 'HTML' };
       payload[voiceDemo ? 'voice' : 'audio'] = remix.demo_file_id;
-      payload.reply_markup = markup;
+      if (markup) payload.reply_markup = markup;
       posted = telegramRequest_(voiceDemo ? 'sendVoice' : 'sendAudio', payload);
       mediaType = voiceDemo ? 'voice' : 'audio';
+    } else if ((publishOptions.importedAudioAsPost || remix.audio_post_mode === 'channel_post') && remix.audio_file_id) {
+      const audioIsDocument = String(remix.audio_media_type || 'audio') === 'document';
+      const payload = { chat_id: channel.channel_id, caption: caption, parse_mode: 'HTML' };
+      payload[audioIsDocument ? 'document' : 'audio'] = remix.audio_file_id;
+      if (mainMarkup) payload.reply_markup = mainMarkup;
+      posted = telegramRequest_(audioIsDocument ? 'sendDocument' : 'sendAudio', payload);
+      mediaType = audioIsDocument ? 'document' : 'audio';
     } else {
       const payload = { chat_id: channel.channel_id, text: caption, parse_mode: 'HTML' };
       if (mainMarkup) payload.reply_markup = mainMarkup;
@@ -3658,10 +4509,10 @@ function publishRemix_(chatId, actorId, remixId) {
         const voiceDemo = String(remix.demo_media_type || 'audio') === 'voice';
         const demoPayload = {
           chat_id: channel.channel_id,
-          caption: '<b>🎧 DEMO</b> · ' + escapeHtml_(truncateText_(remix.title, 100)),
-          parse_mode: 'HTML',
-          reply_markup: markup
+          caption: formatDemoCaption_(remix),
+          parse_mode: 'HTML'
         };
+        if (markup) demoPayload.reply_markup = markup;
         demoPayload[voiceDemo ? 'voice' : 'audio'] = remix.demo_file_id;
         const demo = telegramRequest_(voiceDemo ? 'sendVoice' : 'sendAudio', demoPayload);
         const demoMessageId = String(demo.message_id);
@@ -3670,14 +4521,16 @@ function publishRemix_(chatId, actorId, remixId) {
       } catch (demoError) {
         remix.demo_message_id = '';
         logError_('publish_demo', demoError, '');
-        try {
-          telegramRequest_('editMessageReplyMarkup', {
-            chat_id: channel.channel_id,
-            message_id: posted.message_id,
-            reply_markup: markup
-          });
-        } catch (fallbackError) {
-          logError_('publish_demo_markup_fallback', fallbackError, '');
+        if (markup) {
+          try {
+            telegramRequest_('editMessageReplyMarkup', {
+              chat_id: channel.channel_id,
+              message_id: posted.message_id,
+              reply_markup: markup
+            });
+          } catch (fallbackError) {
+            logError_('publish_demo_markup_fallback', fallbackError, '');
+          }
         }
       }
     }
@@ -3692,24 +4545,68 @@ function publishRemix_(chatId, actorId, remixId) {
   }
 }
 
+function recordDownloadRequest_(userId, remix, source) {
+  const record = {
+    request_id: newId_(),
+    remix_id: String(remix.remix_id),
+    user_id: String(userId),
+    channel_id: String(remix.channel_id || ''),
+    requested_at: new Date(),
+    status: 'requested',
+    source: String(source || 'bot'),
+    reason: ''
+  };
+  try {
+    appendRecord_('DownloadRequests', record);
+    return record;
+  } catch (error) {
+    logError_('recordDownloadRequest_', error, '');
+    return null;
+  }
+}
+
+function updateDownloadRequest_(request, status, reason) {
+  if (!request) return;
+  request.status = String(status || 'requested');
+  request.reason = String(reason || '');
+  try { saveRecord_('DownloadRequests', request); }
+  catch (error) { logError_('updateDownloadRequest_', error, ''); }
+}
+
 function deliverRemix_(chatId, userId, remixId, source) {
   const remix = getRecord_('Remixes', String(remixId));
   if (!remix || remix.status !== 'published' || !remix.audio_file_id) {
     return sendPlatformText_(chatId, 'این موزیک پیدا نشد یا فایل آن در دسترس نیست.', userKeyboard_(userId));
   }
+  const request = recordDownloadRequest_(userId, remix, source);
   if (String(remix.access_level) === 'vip' && !userIsVipForRemix_(userId, remix) && !isOwner_(userId)) {
+    updateDownloadRequest_(request, 'blocked_vip', 'vip_required');
     return sendPlatformText_(chatId, 'این موزیک ویژهٔ اعضای VIP است. برای مشاهدهٔ پلن‌ها، «👑 عضویت VIP» را بزنید.', userKeyboard_(userId));
   }
 
+  // Membership is checked at the point of delivery on every entry path; any API error fails closed.
   const missing = checkRequiredMemberships_(userId, remix);
-  if (missing.length) return showMembershipPrompt_(chatId, userId, remix, missing);
+  if (missing.length) {
+    updateDownloadRequest_(request, 'blocked_membership', missing.map(function (item) { return String(item.channel_id); }).join(','));
+    return showMembershipPrompt_(chatId, userId, remix, missing);
+  }
 
+  const audioIsDocument = String(remix.audio_media_type || '') === 'document';
+  const payload = {
+    chat_id: chatId,
+    caption: '🎵 ' + remix.title + '\n🎤 ' + remix.artist
+  };
+  payload[audioIsDocument ? 'document' : 'audio'] = remix.audio_file_id;
   try {
-    telegramRequest_('sendAudio', {
-      chat_id: chatId,
-      audio: remix.audio_file_id,
-      caption: '🎵 ' + remix.title + '\n🎤 ' + remix.artist + '\n🎚 ' + remix.remixer_name
-    });
+    telegramRequest_(audioIsDocument ? 'sendDocument' : 'sendAudio', payload);
+  } catch (error) {
+    updateDownloadRequest_(request, 'failed', safeErrorMessage_(error));
+    logError_('deliverRemix_', error, '');
+    return sendPlatformText_(chatId, 'ارسال فایل ناموفق بود. لطفاً کمی بعد دوباره تلاش کنید.', userKeyboard_(userId));
+  }
+
+  updateDownloadRequest_(request, 'sent', '');
+  try {
     appendRecord_('Downloads', {
       download_id: newId_(),
       user_id: String(userId),
@@ -3719,13 +4616,16 @@ function deliverRemix_(chatId, userId, remixId, source) {
       status: 'sent',
       source: source || 'bot'
     });
+  } catch (error) {
+    logError_('recordSuccessfulDownload_', error, '');
+  }
+  try {
     remix.downloads_total = Number(remix.downloads_total || 0) + 1;
     saveRecord_('Remixes', remix);
-    logActivity_(userId, 'download', 'send_audio', remix.remix_id, 'ok', {});
   } catch (error) {
-    logError_('deliverRemix_', error, '');
-    sendPlatformText_(chatId, 'ارسال فایل ناموفق بود. لطفاً کمی بعد دوباره تلاش کنید.', userKeyboard_(userId));
+    logError_('updateRemixDownloadCount_', error, '');
   }
+  logActivity_(userId, 'download', audioIsDocument ? 'send_document' : 'send_audio', remix.remix_id, 'ok', {});
 }
 
 function getRequiredMemberships_(remix) {
@@ -3772,9 +4672,7 @@ function verifyAndDeliverCallback_(query, remixId) {
   const userId = String(query.from.id);
   const remix = getRecord_('Remixes', String(remixId));
   if (!remix || remix.status !== 'published') return sendPlatformText_(query.message.chat.id, 'ریمیکس پیدا نشد.');
-  const missing = checkRequiredMemberships_(userId, remix);
-  if (missing.length) return showMembershipPrompt_(query.message.chat.id, userId, remix, missing);
-  deliverRemix_(query.message.chat.id, userId, remixId, 'membership_check');
+  return deliverRemix_(query.message.chat.id, userId, remixId, 'membership_check');
 }
 
 function publicArtistNames_() {
@@ -3900,7 +4798,6 @@ function showRemixDetails_(chatId, userId, remix) {
     remix.access_level === 'vip' ? '👑 ریمیکس VIP' : '🎵 ریمیکس',
     'نام: ' + remix.title,
     'آرتیست: ' + remix.artist,
-    'ریمیکسر: ' + remix.remixer_name,
     remix.description ? 'توضیحات: ' + remix.description : '',
     'تاریخ انتشار: ' + (published ? timeAgo_(published) : 'نامشخص'),
     'دانلود: ' + Number(remix.downloads_total || 0)
@@ -3948,7 +4845,8 @@ function showFavorites_(chatId, userId) {
 function remixManagementKeyboard_(userId) {
   return replyKeyboard_([
     ['➕ آپلود ریمیکس جدید', '📋 ریمیکس‌های من'],
-    ['🗑 حذف ریمیکس'],
+    ['📥 واردکردن با فوروارد'],
+    ['🗑 حذف ریمیکس', '📅 زمان‌بندی انتشار'],
     ['🏠 منوی اصلی']
   ]);
 }
@@ -3956,7 +4854,7 @@ function remixManagementKeyboard_(userId) {
 function manageableRemixes_(userId) {
   const actorId = String(userId);
   return listRecords_('Remixes').filter(function (remix) {
-    return remix.status !== 'deleted' && (isOwner_(actorId) || String(remix.owner_id) === actorId);
+    return remix.status !== 'deleted' && canManageRemix_(actorId, remix);
   }).sort(function (a, b) {
     const aDate = asDate_(a.created_at || a.published_at);
     const bDate = asDate_(b.created_at || b.published_at);
@@ -4028,7 +4926,7 @@ function softDeleteRemix_(chatId, userId, remixId) {
   if (!isOwner_(actorId) && !hasPermission_(actorId, 'P1')) return showAccessDenied_(chatId);
   const remix = getRecord_('Remixes', String(remixId));
   if (!remix || remix.status === 'deleted') return sendPlatformText_(chatId, 'ریمیکس پیدا نشد یا قبلاً حذف شده است.');
-  if (!isOwner_(actorId) && String(remix.owner_id) !== actorId) return showAccessDenied_(chatId);
+  if (!canManageRemix_(actorId, remix)) return showAccessDenied_(chatId);
 
   const previousStatus = String(remix.status || '');
   remix.status = 'deleted';
@@ -4096,7 +4994,7 @@ function handleDeleteRemixInput_(message, session) {
     const index = Number(text.slice(prefix.length, marker)) - 1;
     const remixId = (data.remix_ids || [])[index];
     const remix = remixId && getRecord_('Remixes', String(remixId));
-    if (!remix || remix.status === 'deleted' || (!isOwner_(userId) && String(remix.owner_id) !== userId)) {
+    if (!remix || remix.status === 'deleted' || !canManageRemix_(userId, remix)) {
       return renderDeleteRemixList_(chatId, userId, Number(data.page || 0), 'فهرست تغییر کرده؛ دوباره انتخاب کنید.');
     }
     const confirmSession = saveSession_(userId, 'delete_remix', 'confirm', {
@@ -4116,7 +5014,7 @@ function handleDeleteRemixInput_(message, session) {
     }
     if (text !== '🗑️ تأیید حذف') return sendPlatformText_(chatId, 'برای حذف «🗑️ تأیید حذف» را بزنید یا «❌ لغو حذف» را انتخاب کنید.');
     const remix = getRecord_('Remixes', String(data.remix_id || ''));
-    if (!remix || remix.status === 'deleted' || (!isOwner_(userId) && String(remix.owner_id) !== userId)) {
+    if (!remix || remix.status === 'deleted' || !canManageRemix_(userId, remix)) {
       clearSession_(userId);
       return sendPlatformText_(chatId, 'ریمیکس دیگر در دسترس نیست یا دسترسی تغییر کرده است.', remixManagementKeyboard_(userId));
     }
@@ -4125,56 +5023,624 @@ function handleDeleteRemixInput_(message, session) {
   return sendPlatformText_(chatId, 'مرحلهٔ حذف ریمیکس نامشخص است. /cancel را بفرستید.');
 }
 
+const MANAGE_REMIX_PAGE_SIZE_ = 10;
+
 function showMyRemixes_(chatId, userId) {
   if (!isOwner_(userId) && !hasPermission_(userId, 'P1')) return showAccessDenied_(chatId);
-  const rows = listRecords_('Remixes').filter(function (remix) {
-    return remix.status !== 'deleted' && (isOwner_(userId) || String(remix.owner_id) === String(userId));
-  }).slice(-30).reverse();
-  const text = rows.length ? rows.map(function (remix) {
-    return '• ' + remix.title + ' — ' + remix.status + ' — ' + remix.remix_id;
-  }).join('\n') : 'ریمیکسی ثبت نشده است.';
-  sendPlatformText_(chatId, text, remixManagementKeyboard_(userId));
+  return renderManageRemixes_(chatId, userId, 0, '');
 }
 
-function startScheduleRemix_(chatId, userId) {
+function renderManageRemixes_(chatId, userId, page, notice) {
   if (!isOwner_(userId) && !hasPermission_(userId, 'P1')) return showAccessDenied_(chatId);
-  saveSession_(userId, 'schedule_remix', 'remix_id', {});
-  sendPlatformText_(chatId, 'شناسهٔ پیش‌نویس ریمیکس را وارد کنید.');
+  const remixes = manageableRemixes_(userId);
+  if (!remixes.length) {
+    clearSession_(userId);
+    return sendPlatformText_(chatId, notice || 'ریمیکسی در کانال‌های مشترک ثبت نشده است.', remixManagementKeyboard_(userId));
+  }
+  const pageCount = Math.ceil(remixes.length / MANAGE_REMIX_PAGE_SIZE_);
+  const currentPage = Math.min(Math.max(0, Number(page) || 0), pageCount - 1);
+  const start = currentPage * MANAGE_REMIX_PAGE_SIZE_;
+  const pageRemixes = remixes.slice(start, start + MANAGE_REMIX_PAGE_SIZE_);
+  const labels = pageRemixes.map(function (remix, index) {
+    return '🎵 ' + (index + 1) + '. ' + truncateText_(remix.title || remix.remix_id, 34) + ' — ' + remixStatusLabel_(remix.status);
+  });
+  saveSession_(userId, 'manage_remixes', 'select', {
+    page: currentPage,
+    page_count: pageCount,
+    remix_ids: pageRemixes.map(function (remix) { return String(remix.remix_id); }),
+    remix_labels: labels
+  });
+  const rows = labels.map(function (label) { return [label]; });
+  const navigation = [];
+  if (currentPage > 0) navigation.push('⬅️ صفحهٔ قبل');
+  if (currentPage + 1 < pageCount) navigation.push('➡️ صفحهٔ بعد');
+  if (navigation.length) rows.push(navigation);
+  rows.push(['🏠 منوی اصلی']);
+  return sendPlatformText_(chatId, (notice ? notice + '\n' : '') + 'ریمیکس را برای دیدن صفحهٔ مستقل، آمار و مدیریت انتخاب کنید (' + (currentPage + 1) + '/' + pageCount + '):', replyKeyboard_(rows));
 }
 
-function handleScheduleRemixInput_(message, session) {
+function handleManageRemixesInput_(message, session) {
   const userId = String(message.from.id);
-  if (!isOwner_(userId) && !hasPermission_(userId, 'P1')) return showAccessDenied_(message.chat.id);
-  const text = String(message.text || '').trim();
+  const chatId = message.chat.id;
+  if (!isOwner_(userId) && !hasPermission_(userId, 'P1')) return showAccessDenied_(chatId);
   const data = session.data || {};
-  if (session.step === 'remix_id') {
-    const remix = getRecord_('Remixes', text);
-    if (!remix || (!isOwner_(userId) && String(remix.owner_id) !== userId) || remix.status !== 'draft') {
-      return sendPlatformText_(message.chat.id, 'پیش‌نویس قابل‌دسترسی پیدا نشد.');
+  const text = String(message.text || '').trim();
+  if (session.step !== 'select') return renderManageRemixes_(chatId, userId, Number(data.page || 0), 'فهرست دوباره بارگذاری شد.');
+  if (text === '⬅️ صفحهٔ قبل') return renderManageRemixes_(chatId, userId, Number(data.page || 0) - 1, '');
+  if (text === '➡️ صفحهٔ بعد') return renderManageRemixes_(chatId, userId, Number(data.page || 0) + 1, '');
+  const match = text.match(/^🎵\s*(\d+)\./);
+  if (!match) return sendPlatformText_(chatId, 'یک ریمیکس را از فهرست انتخاب کنید.');
+  const remixId = (data.remix_ids || [])[Number(match[1]) - 1];
+  const remix = remixId && getRecord_('Remixes', String(remixId));
+  if (!remix || remix.status === 'deleted' || !canManageRemix_(userId, remix)) {
+    return renderManageRemixes_(chatId, userId, Number(data.page || 0), 'دسترسی یا وضعیت ریمیکس تغییر کرده است.');
+  }
+  return showManagedRemixDetail_(chatId, userId, remix);
+}
+
+function remixDownloadMetrics_(remixId) {
+  const successful = listRecords_('Downloads').filter(function (item) {
+    return String(item.remix_id) === String(remixId) && String(item.status) === 'sent';
+  }).length;
+  let requests = 0;
+  try {
+    requests = listRecords_('DownloadRequests').filter(function (item) {
+      return String(item.remix_id) === String(remixId);
+    }).length;
+  } catch (error) {
+    logError_('remixDownloadMetrics_', error, '');
+  }
+  return { successful: successful, requests: requests };
+}
+
+function remixFileSummary_(remix) {
+  return [
+    'کاور: ' + (remix.cover_file_id ? 'عکس آماده' : remix.video_file_id ? 'ویدیوی کاور آماده' : 'ندارد'),
+    'فایل کامل: ' + (remix.audio_file_id ? (remix.audio_file_name || (remix.audio_media_type === 'document' ? 'سند صوتی' : 'فایل صوتی')) : 'ندارد'),
+    'دمو: ' + (remix.demo_file_id ? (remix.demo_media_type === 'voice' ? 'Voice آماده' : 'Audio آماده') : 'ندارد'),
+    'ویدیوی مکمل: ' + (remix.video_url || 'ندارد')
+  ].join('\n');
+}
+
+function showManagedRemixDetail_(chatId, userId, remix) {
+  if (!remix || remix.status === 'deleted' || !canManageRemix_(userId, remix)) return showAccessDenied_(chatId);
+  const metrics = remixDownloadMetrics_(remix.remix_id);
+  const channel = getRecord_('Channels', String(remix.channel_id));
+  const createdBy = String(remix.created_by || remix.owner_id || '');
+  const updatedBy = String(remix.updated_by || '');
+  const lines = [
+    '🎵 ' + String(remix.title || 'بدون عنوان'),
+    'آرتیست: ' + (parseArtistNames_(remix.artist || '').join(' & ') || '—'),
+    'جزئیات: ' + (remix.description || '—'),
+    'کانال: ' + (channel && (channel.display_name || channel.channel_id) || remix.channel_id),
+    'وضعیت: ' + remixStatusLabel_(remix.status),
+    remix.created_at ? 'ایجاد: ' + tehranDateTimeLabel_(asDate_(remix.created_at)) : '',
+    remix.status === 'scheduled' && scheduledPublishDateForRemix_(remix.remix_id)
+      ? 'زمان انتشار: ' + tehranDateTimeLabel_(scheduledPublishDateForRemix_(remix.remix_id)) + ' (Asia/Tehran)' : '',
+    createdBy ? 'ایجادکننده: ' + (createdBy === String(getOwnerId_()) ? 'سازنده' : createdBy === getPashaUserId_() ? 'Pasha' : createdBy) : '',
+    updatedBy ? 'آخرین ویرایش: ' + (updatedBy === String(getOwnerId_()) ? 'سازنده' : updatedBy === getPashaUserId_() ? 'Pasha' : updatedBy) : '',
+    remixFileSummary_(remix),
+    'درخواست‌های دانلود: ' + metrics.requests,
+    'دانلودهای موفق: ' + metrics.successful
+  ].filter(Boolean).join('\n');
+
+  const cover = remix.cover_file_id ? { method: 'sendPhoto', key: 'photo', id: remix.cover_file_id } :
+    (remix.video_file_id ? { method: 'sendVideo', key: 'video', id: remix.video_file_id } : null);
+  if (cover) {
+    try {
+      const payload = { chat_id: chatId };
+      payload[cover.key] = cover.id;
+      payload.caption = truncateText_(String(remix.title || '') + ' — کاور ریمیکس', 180);
+      telegramRequest_(cover.method, payload);
+    } catch (error) {
+      logError_('showManagedRemixCover_', error, '');
     }
-    data.remix_id = String(remix.remix_id);
-    saveSession_(userId, 'schedule_remix', 'time', data);
-    return sendPlatformText_(message.chat.id, 'زمان انتشار را با قالب YYYY-MM-DD HH:MM و منطقهٔ زمانی پروژه وارد کنید.');
   }
-  if (session.step === 'time') {
-    const scheduled = new Date(text.replace(' ', 'T') + ':00');
-    if (!isFinite(scheduled.getTime()) || scheduled.getTime() <= Date.now()) return sendPlatformText_(message.chat.id, 'زمان آینده و با قالب YYYY-MM-DD HH:MM وارد کنید.');
-    const remix = getRecord_('Remixes', data.remix_id);
-    remix.status = 'scheduled';
-    saveRecord_('Remixes', remix);
-    appendRecord_('PublishQueue', {
-      job_id: newId_(), remix_id: String(remix.remix_id), scheduled_at: scheduled,
-      status: 'queued', created_at: new Date(), created_by: userId
-    });
-    logActivity_(userId, 'remix', 'schedule', remix.remix_id, 'ok', { scheduled_at: scheduled.toISOString() });
-    clearSession_(userId);
-    sendPlatformText_(message.chat.id, '✅ انتشار زمان‌بندی شد: ' + scheduled.toLocaleString(), isOwner_(userId) ? ownerKeyboard_() : remixerKeyboard_(userId));
+  saveSession_(userId, 'remix_detail', 'manage', { remix_id: String(remix.remix_id), manage: true });
+  const buttons = [];
+  if (remix.status === 'draft' || remix.status === 'scheduled') buttons.push(['📢 انتشار اکنون', '📅 زمان‌بندی']);
+  buttons.push(['✏️ ویرایش', '🗑 حذف']);
+  buttons.push(['⬅️ فهرست ریمیکس‌ها']);
+  return sendPlatformText_(chatId, lines, replyKeyboard_(buttons));
+}
+
+function handleRemixDetailInput_(message, session) {
+  const userId = String(message.from.id);
+  const chatId = message.chat.id;
+  const data = session.data || {};
+  const text = String(message.text || '').trim();
+  const remix = getRecord_('Remixes', String(data.remix_id || ''));
+  if (!remix || remix.status === 'deleted') return sendPlatformText_(chatId, 'این ریمیکس دیگر در دسترس نیست.');
+
+  if (data.manage) {
+    if (!canManageRemix_(userId, remix)) return showAccessDenied_(chatId);
+    if (text === '⬅️ فهرست ریمیکس‌ها') return renderManageRemixes_(chatId, userId, 0, '');
+    if (text === '✏️ ویرایش') return startEditRemix_(chatId, userId, remix.remix_id);
+    if (text === '🗑 حذف') return startDeleteRemixById_(chatId, userId, remix.remix_id);
+    if (text === '📅 زمان‌بندی') return startScheduleRemix_(chatId, userId, remix.remix_id);
+    if (text === '📢 انتشار اکنون') {
+      if (remix.status === 'scheduled') cancelScheduledPublishJobs_(remix.remix_id);
+      return publishRemix_(chatId, userId, remix.remix_id);
+    }
+    return showManagedRemixDetail_(chatId, userId, remix);
   }
+
+  if (text === '⬇️ دریافت موزیک') return downloadCurrentRemix_(chatId, userId);
+  if (text.indexOf('⭐') === 0) return toggleCurrentFavorite_(chatId, userId);
+  return showRemixDetails_(chatId, userId, remix);
+}
+
+function startDeleteRemixById_(chatId, userId, remixId) {
+  const remix = getRecord_('Remixes', String(remixId));
+  if (!remix || remix.status === 'deleted' || !canManageRemix_(userId, remix)) return showAccessDenied_(chatId);
+  saveSession_(userId, 'delete_remix', 'confirm', {
+    remix_id: String(remix.remix_id), title: String(remix.title || remix.remix_id),
+    status: String(remix.status || ''), page: 0
+  });
+  const warning = remix.channel_message_id || remix.demo_message_id
+    ? '\nپیام‌های منتشرشدهٔ کانال نیز در صورت امکان حذف می‌شوند.' : '';
+  return sendPlatformText_(chatId, 'حذف «' + truncateText_(remix.title || remix.remix_id, 80) + '» تأیید شود؟' + warning, sessionKeyboard_({
+    state: 'delete_remix', step: 'confirm', data: { remix_id: String(remix.remix_id) }
+  }));
+}
+
+function editRemixKeyboard_(session) {
+  const data = session && session.data || {};
+  if (session && session.step === 'field') return replyKeyboard_([
+    ['✏️ عنوان', '🎤 آرتیست'], ['🎚 ریمیکسر', '📝 جزئیات'], ['🔗 لینک‌ها', '🖼 کاور'], ['🎧 فایل کامل', '🎞 دمو'], ['🏠 منوی اصلی', '❌ لغو عملیات']
+  ]);
+  if (session && session.step === 'value') {
+    if (data.field === 'cover') return replyKeyboard_([['بدون کاور'], ['⏭ بدون تغییر'], ['🏠 منوی اصلی', '❌ لغو عملیات']]);
+    if (data.field === 'audio' || data.field === 'demo') return replyKeyboard_([['🗑 حذف فایل'], ['⏭ بدون تغییر'], ['🏠 منوی اصلی', '❌ لغو عملیات']]);
+    return replyKeyboard_([['/clear'], ['🏠 منوی اصلی', '❌ لغو عملیات']]);
+  }
+  return replyKeyboard_(keyboardRemoveRow_());
+}
+
+function startEditRemix_(chatId, userId, remixId) {
+  const remix = getRecord_('Remixes', String(remixId));
+  if (!remix || remix.status === 'deleted' || !canManageRemix_(userId, remix)) return showAccessDenied_(chatId);
+  saveSession_(userId, 'edit_remix', 'field', { remix_id: String(remix.remix_id) });
+  return sendPlatformText_(chatId, 'بخش موردنظر را برای ویرایش انتخاب کنید. تغییرات در آرشیو مشترک ذخیره می‌شوند.', editRemixKeyboard_({ step: 'field', data: { remix_id: remixId } }));
+}
+
+function refreshPublishedRemix_(remix) {
+  if (!remix || remix.status !== 'published' || !remix.channel_id || !remix.channel_message_id) return true;
+  ensureRemixPublicCode_(remix);
+  const caption = formatRemixCaption_(remix);
+  try {
+    const media = remix.video_file_id ? { type: 'video', media: remix.video_file_id, caption: caption, parse_mode: 'HTML' } :
+      (remix.cover_file_id ? { type: 'photo', media: remix.cover_file_id, caption: caption, parse_mode: 'HTML' } : null);
+    if (media && (remix.published_media_type === 'photo' || remix.published_media_type === 'video')) {
+      telegramRequest_('editMessageMedia', {
+        chat_id: remix.channel_id,
+        message_id: Number(remix.channel_message_id),
+        media: media
+      });
+    } else if (remix.published_media_type === 'text') {
+      telegramRequest_('editMessageText', {
+        chat_id: remix.channel_id,
+        message_id: Number(remix.channel_message_id),
+        text: caption,
+        parse_mode: 'HTML'
+      });
+    } else {
+      telegramRequest_('editMessageCaption', {
+        chat_id: remix.channel_id,
+        message_id: Number(remix.channel_message_id),
+        caption: caption,
+        parse_mode: 'HTML'
+      });
+    }
+    return true;
+  } catch (error) {
+    logError_('refreshPublishedRemix_', error, '');
+    return false;
+  }
+}
+
+function handleEditRemixInput_(message, session) {
+  const userId = String(message.from.id);
+  const chatId = message.chat.id;
+  if (!isOwner_(userId) && !hasPermission_(userId, 'P1')) return showAccessDenied_(chatId);
+  const data = session.data || {};
+  const text = String(message.text || '').trim();
+  const remix = getRecord_('Remixes', String(data.remix_id || ''));
+  if (!remix || remix.status === 'deleted' || !canManageRemix_(userId, remix)) return showAccessDenied_(chatId);
+
+  if (session.step === 'field') {
+    const fields = {
+      '✏️ عنوان': 'title', '🎤 آرتیست': 'artist', '🎚 ریمیکسر': 'remixer_name', '📝 جزئیات': 'description',
+      '🔗 لینک‌ها': 'links', '🖼 کاور': 'cover', '🎧 فایل کامل': 'audio', '🎞 دمو': 'demo'
+    };
+    if (!fields[text]) return sendPlatformText_(chatId, 'یکی از فیلدها را با دکمه انتخاب کنید.', editRemixKeyboard_(session));
+    data.field = fields[text];
+    saveSession_(userId, 'edit_remix', 'value', data);
+    const prompts = {
+      title: 'عنوان جدید را وارد کنید.',
+      artist: 'نام‌های آرتیست را هرکدام در یک خط وارد کنید.',
+      remixer_name: 'نام ریمیکسر را وارد کنید؛ برای پاک‌کردن /clear بفرستید.',
+      description: 'جزئیات جدید را وارد کنید؛ برای پاک‌کردن /clear بفرستید.',
+      links: 'تا ۸ لینک جدید را هرکدام در یک خط وارد کنید؛ مثلاً «YouTube | https://youtube.com/…» یا /clear بفرستید.',
+      cover: 'کاور جدید را به‌صورت عکس یا ویدیو بفرستید؛ «بدون کاور» آن را پاک می‌کند.',
+      audio: 'فایل کامل جدید را به‌صورت Audio یا فایل صوتی بفرستید؛ «🗑 حذف فایل» آن را پاک می‌کند.',
+      demo: 'دموی جدید را به‌صورت Audio یا Voice بفرستید؛ «🗑 حذف فایل» آن را پاک می‌کند.'
+    };
+    return sendPlatformText_(chatId, prompts[data.field], editRemixKeyboard_({ step: 'value', data: data }));
+  }
+
+  if (session.step !== 'value') return startEditRemix_(chatId, userId, remix.remix_id);
+  const field = String(data.field || '');
+  if (field === 'title') {
+    if (!text || text === '/clear') return sendPlatformText_(chatId, 'عنوان نمی‌تواند خالی باشد.');
+    remix.title = truncateText_(text, 120);
+  } else if (field === 'remixer_name') {
+    remix.remixer_name = text === '/clear' ? '' : truncateText_(text, 80);
+  } else if (field === 'artist') {
+    const artists = parseArtistNames_(message.text || '');
+    const error = artistSelectionError_(artists);
+    if (error) return sendPlatformText_(chatId, error);
+    remix.artist = artists.join('\n');
+    rememberArtistNames_(remix.owner_id, userId, artists);
+  } else if (field === 'description') {
+    remix.description = text === '/clear' ? '' : truncateText_(text, 500);
+  } else if (field === 'links') {
+    if (text === '/clear') remix.additional_links_json = '[]';
+    else {
+      const links = parsePostLinkInput_(message.text || '');
+      if (!links || !links.length) return sendPlatformText_(chatId, 'حداکثر ۸ لینک HTTPS معتبر بفرستید یا /clear کنید.');
+      remix.additional_links_json = JSON.stringify(links);
+    }
+  } else if (field === 'cover') {
+    if (text === '⏭ بدون تغییر') return showManagedRemixDetail_(chatId, userId, remix);
+    if (message.photo && message.photo.length) {
+      remix.cover_file_id = message.photo[message.photo.length - 1].file_id;
+      remix.video_file_id = '';
+    } else if (message.video) {
+      remix.video_file_id = message.video.file_id;
+      remix.cover_file_id = '';
+    } else if (text === 'بدون کاور' || text === '/clear') {
+      remix.cover_file_id = '';
+      remix.video_file_id = '';
+    } else return sendPlatformText_(chatId, 'عکس، ویدیو یا «بدون کاور» بفرستید.');
+  } else if (field === 'audio') {
+    if (text === '⏭ بدون تغییر') return showManagedRemixDetail_(chatId, userId, remix);
+    if (text === '🗑 حذف فایل') {
+      remix.audio_file_id = '';
+      remix.audio_file_name = '';
+      remix.audio_duration = '';
+      remix.audio_media_type = '';
+    } else {
+      const audio = message.audio || (message.document && isAudioDocument_(message.document) ? message.document : null);
+      if (!audio) return sendPlatformText_(chatId, 'فایل صوتی معتبر بفرستید یا «🗑 حذف فایل» را انتخاب کنید.');
+      remix.audio_file_id = audio.file_id;
+      remix.audio_file_name = audio.file_name || audio.title || '';
+      remix.audio_duration = audio.duration || '';
+      remix.audio_media_type = message.audio ? 'audio' : 'document';
+    }
+  } else if (field === 'demo') {
+    if (text === '⏭ بدون تغییر') return showManagedRemixDetail_(chatId, userId, remix);
+    if (text === '🗑 حذف فایل') {
+      remix.demo_file_id = '';
+      remix.demo_media_type = '';
+      remix.demo_mode = 'none';
+    } else {
+      const demo = message.voice || message.audio || (message.document && isAudioDocument_(message.document) ? message.document : null);
+      if (!demo) return sendPlatformText_(chatId, 'دموی معتبر به‌صورت Audio یا Voice بفرستید یا «🗑 حذف فایل» را انتخاب کنید.');
+      remix.demo_file_id = demo.file_id;
+      remix.demo_media_type = message.voice ? 'voice' : 'audio';
+      remix.demo_mode = 'manual';
+    }
+  } else {
+    return showAccessDenied_(chatId);
+  }
+
+  remix.updated_at = new Date();
+  remix.updated_by = String(userId);
+  saveRecord_('Remixes', remix);
+  const publishedUpdated = refreshPublishedRemix_(remix);
+  clearSession_(userId);
+  if (remix.status === 'published' && !publishedUpdated) {
+    sendPlatformText_(chatId, '✅ آرشیو مشترک به‌روزرسانی شد، اما پست کانال تغییر نکرد؛ محدودیت یا مجوز تلگرام را بررسی کنید.');
+  } else {
+    sendPlatformText_(chatId, '✅ تغییر در آرشیو مشترک ذخیره شد.' + (remix.status === 'published' ? ' پست کانال نیز به‌روزرسانی شد.' : ''));
+  }
+  return showManagedRemixDetail_(chatId, userId, remix);
 }
 
 function demoManagementMenu_(chatId, userId) {
   if (!isOwner_(userId) && !hasPermission_(userId, 'P9')) return showAccessDenied_(chatId);
   sendPlatformText_(chatId, 'مدیریت دمو\nدموی دستی در روند آپلود پشتیبانی می‌شود. ساخت خودکار کلیپ صوتی به سرویس پردازش مانند Cloud Run/FFmpeg نیاز دارد؛ Apps Script به‌تنهایی فایل صوتی را برش نمی‌دهد.', remixerKeyboard_(userId));
+}
+
+
+const FORWARDED_REMIX_MAX_LINKS_ = 8;
+
+function forwardedChannelOrigin_(message) {
+  const origin = message && message.forward_origin;
+  if (origin && origin.type === 'channel' && origin.chat) {
+    return {
+      chat_id: String(origin.chat.id || ''),
+      title: String(origin.chat.title || origin.chat.username || ''),
+      username: String(origin.chat.username || ''),
+      message_id: String(origin.message_id || '')
+    };
+  }
+  const chat = message && message.forward_from_chat;
+  if (chat && (chat.type === 'channel' || chat.type === 'supergroup')) {
+    return {
+      chat_id: String(chat.id || ''),
+      title: String(chat.title || chat.username || ''),
+      username: String(chat.username || ''),
+      message_id: String(message.forward_from_message_id || '')
+    };
+  }
+  return null;
+}
+
+function startRemixForwardImport_(chatId, userId) {
+  const actorId = String(userId);
+  if (!isOwner_(actorId) && !hasPermission_(actorId, 'P1')) return showAccessDenied_(chatId);
+  const channels = listAccessibleChannels_(actorId);
+  if (!channels.length) return sendPlatformText_(chatId, 'برای واردکردن ریمیکس ابتدا یک کانال فعال و قابل‌دسترسی متصل کنید.', remixManagementKeyboard_(actorId));
+  const data = { owner_id: actorId, channel_id: '' };
+  if (channels.length === 1) {
+    data.channel_id = String(channels[0].channel_id);
+    return promptRemixForwardMessage_(chatId, actorId, data, 'کانال مقصد: ' + String(channels[0].display_name || channels[0].channel_id) + '\n');
+  }
+  data.channel_choices = channels.map(function (channel) {
+    return { id: String(channel.channel_id), label: '📢 ' + String(channel.channel_id) + ' — ' + String(channel.display_name || channel.channel_id) };
+  });
+  saveSession_(actorId, 'import_remix', 'channel', data);
+  sendPlatformText_(chatId, 'کانال مقصد را برای ریمیکس واردشده انتخاب کنید:', replyKeyboard_(
+    data.channel_choices.map(function (item) { return [item.label]; })
+  ));
+}
+
+function promptRemixForwardMessage_(chatId, userId, data, notice) {
+  saveSession_(userId, 'import_remix', 'forward_message', data);
+  return sendPlatformText_(chatId,
+    (notice || '') + 'حالا یک پیام ریمیکس را از کانال فوروارد کنید. کپشن، آرتیست‌ها، لینک‌ها و رسانهٔ همان پیام استخراج می‌شود؛ اطلاعات را دستی وارد نکنید.',
+    sessionKeyboard_({ state: 'import_remix', step: 'forward_message', data: data })
+  );
+}
+
+function forwardedRemixField_(line) {
+  const colon = String(line || '').search(/[:：]/);
+  if (colon < 0) return null;
+  const rawLabel = String(line).slice(0, colon)
+    .replace(/^[^A-Za-z\u0600-\u06FF]*/, '').trim().toLowerCase()
+    .replace(/[\s\u200c\u200f_-]+/g, '');
+  const value = String(line).slice(colon + 1).trim();
+  const aliases = {
+    title: ['title', 'song', 'track', 'نامآهنگ', 'نامموزیک', 'عنوان'],
+    artist: ['artist', 'artists', 'آرتیست', 'آرتیستها', 'هنرمند', 'هنرمندان', 'خواننده'],
+    remixer: ['remixer', 'ریمیکسر'],
+    description: ['details', 'description', 'story', 'توضیحات', 'شرح', 'داستان', 'قصه'],
+    hashtags: ['hashtag', 'hashtags', 'هشتگ', 'هشتگها'],
+    links: ['link', 'links', 'لینک', 'لینکها'],
+    ignore: ['remixchannelid', 'channelid', 'شناسهکانال']
+  };
+  const key = Object.keys(aliases).filter(function (candidate) {
+    return aliases[candidate].indexOf(rawLabel) !== -1;
+  })[0];
+  return key ? { key: key, value: value } : null;
+}
+
+function forwardedArtistLine_(line) {
+  let value = String(line || '').trim().replace(/^[•▪▫\-–—]+\s*/, '');
+  if (!value) return '';
+  const hashOnly = value.match(/^#([\p{L}\p{N}_]+)$/u);
+  if (hashOnly) return hashOnly[1].replace(/_+/g, ' ').trim();
+  value = value.replace(/\s*[—–-]\s*#[\p{L}\p{N}_]+\s*$/u, '');
+  value = value.replace(/\s*\(#[\p{L}\p{N}_]+\)\s*$/u, '');
+  return value.trim();
+}
+
+function forwardedRemixLinks_(message, text, origin) {
+  const links = [];
+  const seen = Object.create(null);
+  const add = function (label, url) {
+    const link = normalizePostLink_({ label: label, url: url }, 'Link');
+    if (!link) return;
+    const key = link.url.toLowerCase();
+    if (seen[key]) return;
+    seen[key] = true;
+    links.push(link);
+  };
+  const entities = (message && (message.caption_entities || message.entities)) || [];
+  entities.forEach(function (entity) {
+    if (!entity || (entity.type !== 'url' && entity.type !== 'text_link')) return;
+    const label = String(text || '').substring(Number(entity.offset || 0), Number(entity.offset || 0) + Number(entity.length || 0));
+    add(label, entity.type === 'text_link' ? entity.url : label);
+  });
+  String(text || '').replace(/\r/g, '').split('\n').forEach(function (line) {
+    const parsed = parsePostLinkInput_(line);
+    if (parsed) parsed.forEach(function (link) { add(link.label, link.url); });
+    const matches = line.match(/https:\/\/[^\s<>]+/ig) || [];
+    matches.forEach(function (candidate) {
+      const url = candidate.replace(/[),.;!?\]}]+$/g, '');
+      const position = line.indexOf(candidate);
+      const prefix = line.slice(0, position).replace(/[\s:|·—–-]+$/g, '').trim();
+      const label = prefix ? prefix.split(/\s+/).pop() : linkHostLabel_(url);
+      add(label, url);
+    });
+  });
+  if (origin && origin.username && origin.message_id) {
+    add('Source post', 'https://t.me/' + origin.username + '/' + origin.message_id);
+  }
+  return links.slice(0, FORWARDED_REMIX_MAX_LINKS_);
+}
+
+function parseForwardedRemixMessage_(message, origin) {
+  const text = String(message && (message.caption || message.text) || '').replace(/\r/g, '').trim();
+  const result = {
+    title: '', artist: [], remixer_name: '', description: '', hashtags: '', additional_links: [],
+    cover_file_id: '', video_file_id: '', audio_file_id: '', audio_file_name: '', audio_duration: '',
+    audio_media_type: '', audio_post_mode: '',
+    demo_file_id: '', demo_media_type: '', demo_mode: 'none', publish_audio_as_post: false
+  };
+  let section = '';
+  const descriptionLines = [];
+  const explicitHashtags = [];
+  const lines = text.split('\n').map(function (line) { return line.trim(); });
+  lines.forEach(function (line) {
+    if (!line) return;
+    const field = forwardedRemixField_(line);
+    if (field) {
+      section = field.key === 'remixer' ? '' : field.key;
+      if (field.key === 'title' && field.value) result.title = field.value;
+      else if (field.key === 'artist') {
+        if (field.value) result.artist = result.artist.concat(parseArtistNames_([forwardedArtistLine_(field.value)]));
+      } else if (field.key === 'remixer' && field.value) result.remixer_name = field.value;
+      else if (field.key === 'description' && field.value) descriptionLines.push(field.value);
+      else if (field.key === 'hashtags' && field.value) explicitHashtags.push(field.value);
+      return;
+    }
+    if (/^new\s+remix\s+release$/i.test(line.replace(/^[^A-Za-z]+/, ''))) return;
+    if (section === 'artist') {
+      const artist = forwardedArtistLine_(line);
+      if (artist) result.artist = result.artist.concat(parseArtistNames_([artist]));
+      return;
+    }
+    if (section === 'description') {
+      if (!/^https:\/\//i.test(line) && !/^#[\p{L}\p{N}_]+(?:\s+#[\p{L}\p{N}_]+)*$/u.test(line)) descriptionLines.push(line);
+      return;
+    }
+    if (section === 'hashtags') {
+      explicitHashtags.push(line);
+      return;
+    }
+    if (section === 'links' || section === 'ignore' || section === 'remixer') return;
+    if (line.charAt(0) === '#') {
+      explicitHashtags.push(line);
+      return;
+    }
+    if (!result.title) {
+      const titleMatch = line.match(/^(?:🎵\s*)?(.+?)\s*[–—-]\s*remix$/i);
+      result.title = titleMatch ? titleMatch[1].trim() : line.replace(/^🎵\s*/, '').trim();
+      return;
+    }
+    if (!/^https:\/\//i.test(line)) descriptionLines.push(line);
+  });
+
+  if (!result.title) {
+    const audio = message && (message.audio || (message.document && isAudioDocument_(message.document) ? message.document : null));
+    const fileName = audio && String(audio.file_name || '').replace(/\.[^.]+$/, '');
+    result.title = String(audio && audio.title || fileName || 'Forwarded remix ' + String(origin && origin.message_id || message.message_id || '')).trim();
+  }
+  if (!result.artist.length && message && message.audio && message.audio.performer) {
+    result.artist = parseArtistNames_([message.audio.performer]);
+  }
+  result.artist = parseArtistNames_(result.artist).map(function (artist) {
+    return truncateText_(artist, MAX_ARTIST_NAME_LENGTH_);
+  });
+  result.artist = parseArtistNames_(result.artist).slice(0, MAX_ARTISTS_PER_REMIX_);
+  result.title = truncateText_(result.title, 120);
+  result.remixer_name = truncateText_(result.remixer_name, 60);
+  result.description = truncateText_(descriptionLines.join('\n').trim(), 500);
+
+  const artistTags = Object.create(null);
+  result.artist.forEach(function (artist) { artistTags[artistHashtag_(artist).toLowerCase()] = true; });
+  const allTags = (text.match(/#[\p{L}\p{N}_]+/gu) || []).concat(explicitHashtags.join(' ').match(/#[\p{L}\p{N}_]+/gu) || []);
+  const savedTags = [];
+  const seenTags = Object.create(null);
+  allTags.forEach(function (tag) {
+    const key = tag.toLowerCase();
+    if (artistTags[key] || seenTags[key]) return;
+    seenTags[key] = true;
+    savedTags.push(tag);
+  });
+  result.hashtags = savedTags.join(' ');
+  result.additional_links = forwardedRemixLinks_(message, text, origin);
+
+  const photo = message && message.photo;
+  if (photo && photo.length) result.cover_file_id = String(photo[photo.length - 1].file_id || '');
+  else if (message && message.video) result.video_file_id = String(message.video.file_id || '');
+  const audio = message && (message.audio || (message.document && isAudioDocument_(message.document) ? message.document : null));
+  if (audio) {
+    result.audio_file_id = String(audio.file_id || '');
+    result.audio_file_name = String(audio.file_name || audio.title || '');
+    result.audio_duration = audio.duration || '';
+    result.audio_media_type = message.audio ? 'audio' : 'document';
+    result.audio_post_mode = 'channel_post';
+    result.publish_audio_as_post = true;
+  } else if (message && message.voice) {
+    result.demo_file_id = String(message.voice.file_id || '');
+    result.demo_media_type = 'voice';
+    result.demo_mode = 'manual';
+  }
+  return result;
+}
+
+function handleRemixForwardImport_(message, session) {
+  const userId = String(message.from.id);
+  const chatId = message.chat.id;
+  if (!isOwner_(userId) && !hasPermission_(userId, 'P1')) return showAccessDenied_(chatId);
+  const text = String(message.text || '').trim();
+  const data = session.data || {};
+
+  if (session.step === 'channel') {
+    const choice = (data.channel_choices || []).filter(function (item) { return item.label === text; })[0];
+    if (!choice) return sendPlatformText_(chatId, 'یکی از کانال‌های نمایش‌داده‌شده را انتخاب کنید.');
+    const channel = getRecord_('Channels', String(choice.id));
+    if (!channel || channel.status !== 'active' || !canAccessChannel_(userId, channel)) return sendPlatformText_(chatId, 'کانال انتخاب‌شده دیگر در دسترس نیست.');
+    data.channel_id = String(choice.id);
+    return promptRemixForwardMessage_(chatId, userId, data, '');
+  }
+
+  if (session.step === 'forward_message') {
+    const origin = forwardedChannelOrigin_(message);
+    if (!origin) return sendPlatformText_(chatId, 'این پیام فورواردشده از کانال نیست. یک پست کانال را مستقیماً به همین گفتگو فوروارد کنید.');
+    const channel = getRecord_('Channels', String(data.channel_id || ''));
+    if (!channel || channel.status !== 'active' || !canAccessChannel_(userId, channel)) return showAccessDenied_(chatId);
+    const imported = parseForwardedRemixMessage_(message, origin);
+    if (imported.demo_file_id && !isOwner_(userId) && !hasPermission_(userId, 'P9')) {
+      return sendPlatformText_(chatId, 'این فوروارد یک Voice دمو دارد و برای واردکردن آن مجوز P9 لازم است.');
+    }
+    const draftData = Object.assign({}, imported, {
+      owner_id: userId,
+      channel_id: String(channel.channel_id),
+      access_level: 'free',
+      ad_id: '',
+      instagram_url: '',
+      remixer_telegram: ''
+    });
+    const remix = saveRemixDraft_(userId, draftData);
+    const choiceSession = saveSession_(userId, 'import_remix', 'choice', {
+      remix_id: String(remix.remix_id), title: String(remix.title),
+      publish_audio_as_post: Boolean(imported.publish_audio_as_post), source_channel: origin.title || origin.chat_id
+    });
+    const artists = parseArtistNames_(remix.artist).map(function (artist) {
+      return artist + (artistHashtag_(artist) ? ' — ' + artistHashtag_(artist) : '');
+    }).join('\n') || '—';
+    const media = imported.audio_file_id ? 'Audio' : imported.demo_file_id ? 'Voice' : imported.video_file_id ? 'Video' : imported.cover_file_id ? 'Photo' : 'Text';
+    return sendPlatformText_(chatId,
+      '✅ از «' + (origin.title || origin.chat_id) + '» دریافت و در فهرست ریمیکس‌های شما به‌صورت پیش‌نویس ثبت شد.\n\n' +
+      '🎵 ' + remix.title + ' — Remix\n🎤 Artist:\n' + artists +
+      '\n📝 Details: ' + (remix.description || '—') +
+      (remix.hashtags ? '\n🏷 ' + remix.hashtags : '') +
+      '\n📎 رسانه: ' + media + '\nشناسهٔ پیش‌نویس: ' + remix.remix_id + '\n\nفقط ذخیره شود یا همین حالا در کانال مقصد منتشر شود؟',
+      sessionKeyboard_(choiceSession)
+    );
+  }
+
+  if (session.step === 'choice') {
+    const remix = getRecord_('Remixes', String(data.remix_id || ''));
+    if (!remix || remix.status !== 'draft' || !canManageRemix_(userId, remix)) {
+      clearSession_(userId);
+      return sendPlatformText_(chatId, 'پیش‌نویس پیدا نشد یا دیگر در دسترس نیست.', remixManagementKeyboard_(userId));
+    }
+    if (text === '💾 فقط ثبت در فهرست') {
+      clearSession_(userId);
+      return sendPlatformText_(chatId, '✅ «' + remix.title + '» به‌صورت پیش‌نویس ذخیره شد و در کانال منتشر نشد.', remixManagementKeyboard_(userId));
+    }
+    if (text === '📢 انتشار در کانال') {
+      return publishRemix_(chatId, userId, remix.remix_id, { importedAudioAsPost: Boolean(data.publish_audio_as_post) });
+    }
+    return sendPlatformText_(chatId, '«💾 فقط ثبت در فهرست» یا «📢 انتشار در کانال» را انتخاب کنید.');
+  }
+  return sendPlatformText_(chatId, 'مرحلهٔ واردکردن با فوروارد نامشخص است. /cancel را بفرستید.');
 }
 
 
@@ -4302,8 +5768,8 @@ const USER_MENU_ROWS_ = Object.freeze([
 ]);
 
 const OWNER_MENU_ROWS_ = Object.freeze([
-  ['📊 داشبورد مرکزی', '🧑‍💼 مدیریت ریمیکسرها'],
-  ['🔐 مدیریت دسترسی‌ها', '📢 مدیریت کانال‌ها'],
+  ['📊 داشبورد مرکزی', '🧑‍🎤 مدیریت Pasha'],
+  ['🛡 دسترسی Pasha', '📢 مدیریت کانال‌ها'],
   ['🎵 مدیریت تمام ریمیکس‌ها', '👥 مدیریت کاربران'],
   ['📣 مدیریت تبلیغات', '👑 مدیریت VIP'],
   ['📤 ارسال پیام همگانی', '📋 وضعیت پیام‌ها'],
@@ -4447,8 +5913,8 @@ function handleMenuAction_(message, userId, text) {
   if (text === '👤 پنل کاربری') return handlePanelNavigation_(chatId, userId, text);
 
   if (text === '📊 داشبورد مرکزی') return ownerDashboard_(chatId, userId);
-  if (text === '🧑‍💼 مدیریت ریمیکسرها') return ownerRemixerMenu_(chatId, userId);
-  if (text === '🔐 مدیریت دسترسی‌ها') return startPermissionEdit_(chatId, userId);
+  if (text === '🧑‍🎤 مدیریت Pasha' || text === '🧑‍💼 مدیریت ریمیکسرها') return ownerRemixerMenu_(chatId, userId);
+  if (text === '🛡 دسترسی Pasha' || text === '🔐 مدیریت دسترسی‌ها') return showPashaStatus_(chatId, userId);
   if (text === '📢 مدیریت کانال‌ها') return channelManagementMenu_(chatId, userId);
   if (text === '🎵 مدیریت تمام ریمیکس‌ها' || text === '🎵 مدیریت ریمیکس‌ها') return remixManagementMenu_(chatId, userId);
   if (text === '👥 مدیریت کاربران') return userManagementMenu_(chatId, userId);
@@ -4461,7 +5927,7 @@ function handleMenuAction_(message, userId, text) {
   if (text === '➕ ساخت پلن VIP') return startAddVipPlan_(chatId, userId);
   if (text === '📤 ارسال پیام همگانی' || text === '📤 ارسال پیام') return startBroadcast_(chatId, userId);
   if (text === '📋 وضعیت پیام‌ها') return showBroadcastStatus_(chatId, userId);
-  if (text === '📈 آمار و تحلیل' || text === '📊 آمار و گزارش‌ها') return showPlatformStats_(chatId, userId);
+  if (text === '📈 آمار و تحلیل' || text === '📊 آمار و گزارش‌ها' || text === '📊 آمار ریمیکس‌ها') return showPlatformStats_(chatId, userId);
   if (text === '🛡 مدیریت عضویت اجباری') return membershipManagementMenu_(chatId, userId);
   if (text === '📋 گزارش فعالیت‌ها') return showActivityLog_(chatId, userId);
   if (text === '💬 مدیریت پشتیبانی' || text === '💬 پشتیبانی') return supportMenu_(chatId, userId);
@@ -4488,6 +5954,7 @@ function handleMenuAction_(message, userId, text) {
   if (text === '📢 کانال‌های ما') return showPublicChannels_(chatId, userId);
 
   if (text === '➕ آپلود ریمیکس جدید') return startRemixUpload_(chatId, userId);
+  if (text === '📥 واردکردن با فوروارد') return startRemixForwardImport_(chatId, userId);
   if (text === '🗑 حذف ریمیکس') return startDeleteRemix_(chatId, userId);
   if (text === '📅 زمان‌بندی انتشار') return startScheduleRemix_(chatId, userId);
   if (text === '🎚 مدیریت دمو') return demoManagementMenu_(chatId, userId);
@@ -4496,15 +5963,15 @@ function handleMenuAction_(message, userId, text) {
   if (text === '🗑 حذف کانال') return startRemoveChannel_(chatId, userId);
   if (text === '📋 ریمیکس‌های من') return showMyRemixes_(chatId, userId);
   if (text === '📥 آپلود ریمیکس جدید') return startRemixUpload_(chatId, userId);
-  if (text === '➕ افزودن ریمیکسر') return startAddRemixer_(chatId, userId);
-  if (text === '📋 فهرست ریمیکسرها') return listRemixers_(chatId, userId);
-  if (text === '🎭 ساخت نقش' || text === '➕ ساخت نقش سفارشی') return startCreateRole_(chatId, userId);
-  if (text === '⛔ غیرفعال‌سازی ریمیکسر') return startDisableRemixer_(chatId, userId);
+  if (text === '🧑‍🎤 تنظیم Pasha' || text === '➕ افزودن ریمیکسر') return startConfigurePasha_(chatId, userId);
+  if (text === '📋 وضعیت Pasha' || text === '📋 فهرست ریمیکسرها') return showPashaStatus_(chatId, userId);
+  if (text === '⛔ غیرفعال‌سازی Pasha' || text === '⛔ غیرفعال‌سازی ریمیکسر') return startDisablePasha_(chatId, userId);
+  if (text === '🎭 ساخت نقش' || text === '➕ ساخت نقش سفارشی') return sendPlatformText_(chatId, 'این ربات فقط یک حساب اختصاصی برای Pasha دارد؛ نقش‌ها و ثبت‌نام چندریماکسر غیرفعال است.', ownerKeyboard_());
   if (text === '➕ افزودن تبلیغ') return startAddAd_(chatId, userId);
   if (text === '📋 تبلیغات من') return listAds_(chatId, userId);
-  if (text === '➕ افزودن عضویت اجباری' || text === '➕ عضویت سراسری') return startAddMembershipChannel_(chatId, userId, 'global');
-  if (text === '➕ عضویت برای کانال') return startAddMembershipChannel_(chatId, userId, 'channel');
+  if (text === '➕ افزودن عضویت اجباری' || text === '➕ عضویت برای کانال' || text === '➕ عضویت سراسری') return startAddMembershipChannel_(chatId, userId, 'channel');
   if (text === '📋 فهرست عضویت اجباری') return listMembershipChannels_(chatId, userId);
+  if (text === '✏️ ویرایش عضویت') return startEditMembership_(chatId, userId);
   if (text === '🗑 حذف عضویت') return startRemoveMembership_(chatId, userId);
   if (text === '➕ فعال‌سازی دستی VIP') return startManualVip_(chatId, userId);
   if (text === '📋 پلن‌ها') return listVipPlans_(chatId, userId);
@@ -4525,7 +5992,7 @@ function showMainMenu_(chatId, userId, welcome, extraText) {
   const firstName = user && user.first_name ? user.first_name : '';
   const configured = welcome ? getSetting_('BOT_WELCOME') : '';
   const greeting = welcome
-    ? (configured ? String(configured).split('{{name}}').join(firstName) : 'سلام' + (firstName ? ' ' + firstName : '') + '؛ به REMIX DISTRIBUTION PLATFORM خوش آمدی.')
+    ? (configured ? String(configured).split('{{name}}').join(firstName) : 'سلام' + (firstName ? ' ' + firstName : '') + '؛ به Remix Pasha خوش آمدی.')
     : 'منوی اصلی';
   const panelNames = {
     owner: 'پنل سازندهٔ اصلی',
@@ -4582,16 +6049,9 @@ function userKeyboard_(userId) {
 function remixerKeyboard_(userId) {
   const rows = [];
   if (hasPermission_(userId, 'P1')) rows.push(['🎵 مدیریت ریمیکس‌ها']);
-  if (hasPermission_(userId, 'P2')) rows.push(['📢 مدیریت کانال‌ها']);
-  if (hasPermission_(userId, 'P3')) rows.push(['👥 مدیریت کاربران']);
-  if (hasPermission_(userId, 'P4')) rows.push(['💰 مدیریت تبلیغات']);
-  if (hasPermission_(userId, 'P5')) rows.push(['👑 مدیریت VIP']);
-  if (hasPermission_(userId, 'P6')) rows.push(['📊 آمار و گزارش‌ها']);
-  if (hasPermission_(userId, 'P7')) rows.push(['📤 ارسال پیام']);
+  if (hasPermission_(userId, 'P6')) rows.push(['📊 آمار ریمیکس‌ها']);
   if (hasPermission_(userId, 'P8')) rows.push(['🛡 مدیریت عضویت اجباری']);
-  if (hasPermission_(userId, 'P9')) rows.push(['🎚 مدیریت دمو']);
-  if (hasPermission_(userId, 'P10') || hasPermission_(userId, 'P11')) rows.push(['⚙️ تنظیمات کانال']);
-  if (isOwner_(userId)) rows.push(['🛠 پنل سازنده']);
+  if (isOwner_(userId)) rows.push(['📢 مدیریت کانال‌ها', '🛠 پنل سازنده']);
   rows.push(['👤 پنل کاربری', '🏠 منوی اصلی']);
   if (getCurrentSession_(userId)) rows.push(['▶️ ادامهٔ عملیات', '❌ لغو عملیات']);
   return replyKeyboard_(rows);
@@ -4682,6 +6142,23 @@ function sessionKeyboard_(session) {
     }).filter(function (row) { return row.length; });
     return withNavigation(rows);
   }
+  if (state === 'import_remix' && step === 'channel') {
+    return withNavigation(choices(data.channel_choices));
+  }
+  if (state === 'import_remix' && step === 'choice') {
+    return withNavigation([['💾 فقط ثبت در فهرست'], ['📢 انتشار در کانال']]);
+  }
+  if (state === 'import_remix' && step === 'forward_message') return withNavigation(rows);
+  if (state === 'schedule_remix') return scheduleKeyboard_(session);
+  if (state === 'manage_remixes' && step === 'select') {
+    rows = (data.remix_labels || []).map(function (label) { return [String(label)]; });
+    const navigation = [];
+    if (Number(data.page || 0) > 0) navigation.push('⬅️ صفحهٔ قبل');
+    if (Number(data.page || 0) + 1 < Number(data.page_count || 0)) navigation.push('➡️ صفحهٔ بعد');
+    if (navigation.length) rows.push(navigation);
+    return withNavigation(rows);
+  }
+  if (state === 'edit_remix') return editRemixKeyboard_(session);
   if (state === 'delete_remix' && step === 'select') {
     rows = (data.remix_labels || []).map(function (label) { return [String(label)]; });
     const navigation = [];
@@ -4704,9 +6181,18 @@ function sessionKeyboard_(session) {
     rows.push(['🔎 جست‌وجوی متنی']);
     return withNavigation(rows);
   }
-  if (state === 'remix_detail') return withNavigation([
-    ['⬇️ دریافت موزیک', '⭐ افزودن به علاقه‌مندی‌ها']
-  ]);
+  if (state === 'remix_detail') {
+    const remix = getRecord_('Remixes', String(data.remix_id || ''));
+    if (data.manage) {
+      if (remix && (remix.status === 'draft' || remix.status === 'scheduled')) rows.push(['📢 انتشار اکنون', '📅 زمان‌بندی']);
+      rows.push(['✏️ ویرایش', '🗑 حذف']);
+      rows.push(['⬅️ فهرست ریمیکس‌ها']);
+      return withNavigation(rows);
+    }
+    return withNavigation(remix && remix.audio_file_id
+      ? [['⬇️ دریافت موزیک', '⭐ افزودن به علاقه‌مندی‌ها']]
+      : [['⭐ افزودن به علاقه‌مندی‌ها']]);
+  }
   if (state === 'upload_remix') {
     if (step === 'channel') rows = choices(data.channel_choices);
     else if (step === 'artist') return artistSelectionKeyboard_(data);
@@ -4728,7 +6214,10 @@ function sessionKeyboard_(session) {
   else if (state === 'remove_channel' && step === 'channel') rows = choices(data.choices);
   else if (state === 'remove_channel' && step === 'confirm') rows = [['✅ تأیید قطع اتصال']];
   else if (state === 'remove_membership' && step === 'choice') rows = choices(data.choices);
-  else if (state === 'remove_membership' && step === 'confirm') rows = [['✅ تأیید غیرفعال‌سازی']];
+  else if (state === 'remove_membership' && step === 'confirm') rows = [['✅ تأیید حذف عضویت']];
+  else if (state === 'edit_membership' && step === 'choice') rows = choices(data.choices);
+  else if (state === 'edit_membership' && step === 'field') rows = [['✏️ نام نمایشی', '🔗 لینک عضویت']];
+  else if (state === 'edit_membership' && step === 'value' && data.field === 'invite_url') rows = [['/clear']];
   else if (state === 'channel_setting' && step === 'channel') rows = choices(data.choices);
   else if (state === 'channel_setting' && step === 'field') rows = data.kind === 'template'
     ? [['📝 قالب کپشن', '🏷 هشتگ پیش‌فرض']]
@@ -4739,8 +6228,11 @@ function sessionKeyboard_(session) {
   } else if (state === 'owner_add_remixer' && step === 'permissions') return permissionKeyboard_(data.permissions || [], true);
   else if (state === 'owner_edit_permissions' && step === 'permissions') return permissionKeyboard_(data.permissions || [], true);
   else if (state === 'owner_create_role' && step === 'permissions') return permissionKeyboard_(data.permissions || [], true);
+  else if (state === 'owner_configure_pasha' && step === 'confirm') rows = [['✅ تأیید تغییر Pasha']];
+  else if (state === 'owner_disable_pasha' && step === 'confirm') rows = [['✅ تأیید غیرفعال‌سازی Pasha']];
   else if (state === 'owner_disable_remixer' && step === 'confirm') rows = [['✅ تأیید غیرفعال‌سازی']];
   else if (state === 'set_user_status' && step === 'confirm') rows = [['✅ تأیید تغییر وضعیت']];
+  else if (state === 'add_membership' && step === 'channel_choice') rows = choices(data.choices);
   else if (state === 'add_membership' && step === 'invite_url') rows = [['⏭ رد کردن']];
   else if (state === 'add_membership' && step === 'label') rows = [['⏭ رد کردن']];
   else if (state === 'add_channel' && (step === 'display_name' || step === 'description')) rows = [['⏭ رد کردن']];
@@ -4780,10 +6272,26 @@ function sessionPrompt_(session) {
     'upload_remix:ad_id': 'شناسهٔ تبلیغ فعال را وارد کنید یا رد کنید.',
     'upload_remix:access_level': 'سطح دسترسی رایگان یا VIP را انتخاب کنید.',
     'upload_remix:confirm': 'پیش‌نمایش را تأیید، ویرایش یا لغو کنید.',
-    'schedule_remix:remix_id': 'شناسهٔ پیش‌نویس را وارد کنید.',
+    'schedule_remix:remix': 'ریمیکس را از فهرست انتخاب کنید.',
+    'schedule_remix:calendar': 'تقویم شمسی یا میلادی را انتخاب کنید.',
+    'schedule_remix:year': 'سال را با دکمه انتخاب کنید.',
+    'schedule_remix:month': 'ماه را با دکمه انتخاب کنید.',
+    'schedule_remix:day': 'روز را با دکمه انتخاب کنید.',
+    'schedule_remix:hour': 'ساعت تهران را با دکمه انتخاب کنید.',
+    'schedule_remix:minute': 'دقیقه را با دکمه انتخاب کنید.',
+    'schedule_remix:confirm': 'زمان‌بندی را تأیید کنید یا تاریخ را تغییر دهید.',
+    'manage_remixes:select': 'ریمیکس را برای دیدن آمار و اقدامات مدیریتی انتخاب کنید.',
+    'edit_remix:field': 'بخش موردنظر را برای ویرایش انتخاب کنید.',
+    'edit_remix:value': 'مقدار جدید را وارد کنید یا فایل جدید بفرستید.',
     'delete_remix:select': 'ریمیکسی را که می‌خواهید حذف کنید از فهرست انتخاب کنید.',
+    'import_remix:channel': 'کانال مقصد را برای ریمیکس فورواردشده انتخاب کنید.',
+    'import_remix:forward_message': 'یک پست ریمیکس را از کانال فوروارد کنید.',
+    'import_remix:choice': 'پیش‌نویس را فقط ذخیره کنید یا همین حالا در کانال منتشر کنید.',
     'delete_remix:confirm': 'حذف ریمیکس انتخاب‌شده را تأیید یا لغو کنید.',
-    'schedule_remix:time': 'زمان آینده را با قالب YYYY-MM-DD HH:MM وارد کنید.',
+
+    'owner_configure_pasha:telegram_id': 'آیدی عددی تلگرام Pasha را وارد کنید.',
+    'owner_configure_pasha:confirm': 'تغییر حساب اختصاصی Pasha را تأیید یا لغو کنید.',
+    'owner_disable_pasha:confirm': 'غیرفعال‌سازی پنل Pasha را تأیید کنید.',
     'owner_add_remixer:telegram_id': 'آیدی عددی تلگرام ریمیکسر را وارد کنید.',
     'owner_add_remixer:display_name': 'نام نمایشی ریمیکسر را وارد کنید.',
     'owner_add_remixer:title': 'عنوان/سمت ریمیکسر را وارد کنید.',
@@ -4805,8 +6313,12 @@ function sessionPrompt_(session) {
     'ad_create:body': 'متن تبلیغ را وارد کنید.',
     'ad_create:url': 'لینک HTTPS را وارد کنید یا رد کنید.',
     'ad_create:button': 'متن دکمهٔ تبلیغ را وارد کنید یا رد کنید.',
-    'add_membership:scope_channel_id': 'شناسهٔ کانال مقصد را وارد کنید.',
+    'add_membership:channel_choice': 'کانال مقصد را از فهرست مشترک انتخاب کنید.',
+    'add_membership:scope_channel_id': 'کانال مقصد را انتخاب یا شناسهٔ آن را وارد کنید.',
     'add_membership:channel_id': 'شناسهٔ کانال عضویت اجباری را وارد کنید.',
+    'edit_membership:choice': 'قانون عضویت مشترک را انتخاب کنید.',
+    'edit_membership:field': 'فیلد نام یا لینک عضویت را انتخاب کنید.',
+    'edit_membership:value': 'مقدار جدید را وارد کنید.',
     'add_membership:invite_url': 'لینک عضویت را وارد کنید یا رد کنید.',
     'add_membership:label': 'نام نمایشی کانال را وارد کنید یا رد کنید.',
     'remove_membership:choice': 'قانون عضویت را انتخاب کنید.',
