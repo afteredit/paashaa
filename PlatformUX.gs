@@ -9,8 +9,8 @@ const USER_MENU_ROWS_ = Object.freeze([
 ]);
 
 const OWNER_MENU_ROWS_ = Object.freeze([
-  ['📊 داشبورد مرکزی', '🧑‍💼 مدیریت ریمیکسرها'],
-  ['🔐 مدیریت دسترسی‌ها', '📢 مدیریت کانال‌ها'],
+  ['📊 داشبورد مرکزی', '🧑‍🎤 مدیریت Pasha'],
+  ['🛡 دسترسی Pasha', '📢 مدیریت کانال‌ها'],
   ['🎵 مدیریت تمام ریمیکس‌ها', '👥 مدیریت کاربران'],
   ['📣 مدیریت تبلیغات', '👑 مدیریت VIP'],
   ['📤 ارسال پیام همگانی', '📋 وضعیت پیام‌ها'],
@@ -154,8 +154,8 @@ function handleMenuAction_(message, userId, text) {
   if (text === '👤 پنل کاربری') return handlePanelNavigation_(chatId, userId, text);
 
   if (text === '📊 داشبورد مرکزی') return ownerDashboard_(chatId, userId);
-  if (text === '🧑‍💼 مدیریت ریمیکسرها') return ownerRemixerMenu_(chatId, userId);
-  if (text === '🔐 مدیریت دسترسی‌ها') return startPermissionEdit_(chatId, userId);
+  if (text === '🧑‍🎤 مدیریت Pasha' || text === '🧑‍💼 مدیریت ریمیکسرها') return ownerRemixerMenu_(chatId, userId);
+  if (text === '🛡 دسترسی Pasha' || text === '🔐 مدیریت دسترسی‌ها') return showPashaStatus_(chatId, userId);
   if (text === '📢 مدیریت کانال‌ها') return channelManagementMenu_(chatId, userId);
   if (text === '🎵 مدیریت تمام ریمیکس‌ها' || text === '🎵 مدیریت ریمیکس‌ها') return remixManagementMenu_(chatId, userId);
   if (text === '👥 مدیریت کاربران') return userManagementMenu_(chatId, userId);
@@ -168,7 +168,7 @@ function handleMenuAction_(message, userId, text) {
   if (text === '➕ ساخت پلن VIP') return startAddVipPlan_(chatId, userId);
   if (text === '📤 ارسال پیام همگانی' || text === '📤 ارسال پیام') return startBroadcast_(chatId, userId);
   if (text === '📋 وضعیت پیام‌ها') return showBroadcastStatus_(chatId, userId);
-  if (text === '📈 آمار و تحلیل' || text === '📊 آمار و گزارش‌ها') return showPlatformStats_(chatId, userId);
+  if (text === '📈 آمار و تحلیل' || text === '📊 آمار و گزارش‌ها' || text === '📊 آمار ریمیکس‌ها') return showPlatformStats_(chatId, userId);
   if (text === '🛡 مدیریت عضویت اجباری') return membershipManagementMenu_(chatId, userId);
   if (text === '📋 گزارش فعالیت‌ها') return showActivityLog_(chatId, userId);
   if (text === '💬 مدیریت پشتیبانی' || text === '💬 پشتیبانی') return supportMenu_(chatId, userId);
@@ -204,15 +204,15 @@ function handleMenuAction_(message, userId, text) {
   if (text === '🗑 حذف کانال') return startRemoveChannel_(chatId, userId);
   if (text === '📋 ریمیکس‌های من') return showMyRemixes_(chatId, userId);
   if (text === '📥 آپلود ریمیکس جدید') return startRemixUpload_(chatId, userId);
-  if (text === '➕ افزودن ریمیکسر') return startAddRemixer_(chatId, userId);
-  if (text === '📋 فهرست ریمیکسرها') return listRemixers_(chatId, userId);
-  if (text === '🎭 ساخت نقش' || text === '➕ ساخت نقش سفارشی') return startCreateRole_(chatId, userId);
-  if (text === '⛔ غیرفعال‌سازی ریمیکسر') return startDisableRemixer_(chatId, userId);
+  if (text === '🧑‍🎤 تنظیم Pasha' || text === '➕ افزودن ریمیکسر') return startConfigurePasha_(chatId, userId);
+  if (text === '📋 وضعیت Pasha' || text === '📋 فهرست ریمیکسرها') return showPashaStatus_(chatId, userId);
+  if (text === '⛔ غیرفعال‌سازی Pasha' || text === '⛔ غیرفعال‌سازی ریمیکسر') return startDisablePasha_(chatId, userId);
+  if (text === '🎭 ساخت نقش' || text === '➕ ساخت نقش سفارشی') return sendPlatformText_(chatId, 'این ربات فقط یک حساب اختصاصی برای Pasha دارد؛ نقش‌ها و ثبت‌نام چندریماکسر غیرفعال است.', ownerKeyboard_());
   if (text === '➕ افزودن تبلیغ') return startAddAd_(chatId, userId);
   if (text === '📋 تبلیغات من') return listAds_(chatId, userId);
-  if (text === '➕ افزودن عضویت اجباری' || text === '➕ عضویت سراسری') return startAddMembershipChannel_(chatId, userId, 'global');
-  if (text === '➕ عضویت برای کانال') return startAddMembershipChannel_(chatId, userId, 'channel');
+  if (text === '➕ افزودن عضویت اجباری' || text === '➕ عضویت برای کانال' || text === '➕ عضویت سراسری') return startAddMembershipChannel_(chatId, userId, 'channel');
   if (text === '📋 فهرست عضویت اجباری') return listMembershipChannels_(chatId, userId);
+  if (text === '✏️ ویرایش عضویت') return startEditMembership_(chatId, userId);
   if (text === '🗑 حذف عضویت') return startRemoveMembership_(chatId, userId);
   if (text === '➕ فعال‌سازی دستی VIP') return startManualVip_(chatId, userId);
   if (text === '📋 پلن‌ها') return listVipPlans_(chatId, userId);
@@ -233,7 +233,7 @@ function showMainMenu_(chatId, userId, welcome, extraText) {
   const firstName = user && user.first_name ? user.first_name : '';
   const configured = welcome ? getSetting_('BOT_WELCOME') : '';
   const greeting = welcome
-    ? (configured ? String(configured).split('{{name}}').join(firstName) : 'سلام' + (firstName ? ' ' + firstName : '') + '؛ به REMIX DISTRIBUTION PLATFORM خوش آمدی.')
+    ? (configured ? String(configured).split('{{name}}').join(firstName) : 'سلام' + (firstName ? ' ' + firstName : '') + '؛ به Remix Pasha خوش آمدی.')
     : 'منوی اصلی';
   const panelNames = {
     owner: 'پنل سازندهٔ اصلی',
@@ -290,16 +290,9 @@ function userKeyboard_(userId) {
 function remixerKeyboard_(userId) {
   const rows = [];
   if (hasPermission_(userId, 'P1')) rows.push(['🎵 مدیریت ریمیکس‌ها']);
-  if (hasPermission_(userId, 'P2')) rows.push(['📢 مدیریت کانال‌ها']);
-  if (hasPermission_(userId, 'P3')) rows.push(['👥 مدیریت کاربران']);
-  if (hasPermission_(userId, 'P4')) rows.push(['💰 مدیریت تبلیغات']);
-  if (hasPermission_(userId, 'P5')) rows.push(['👑 مدیریت VIP']);
-  if (hasPermission_(userId, 'P6')) rows.push(['📊 آمار و گزارش‌ها']);
-  if (hasPermission_(userId, 'P7')) rows.push(['📤 ارسال پیام']);
+  if (hasPermission_(userId, 'P6')) rows.push(['📊 آمار ریمیکس‌ها']);
   if (hasPermission_(userId, 'P8')) rows.push(['🛡 مدیریت عضویت اجباری']);
-  if (hasPermission_(userId, 'P9')) rows.push(['🎚 مدیریت دمو']);
-  if (hasPermission_(userId, 'P10') || hasPermission_(userId, 'P11')) rows.push(['⚙️ تنظیمات کانال']);
-  if (isOwner_(userId)) rows.push(['🛠 پنل سازنده']);
+  if (isOwner_(userId)) rows.push(['📢 مدیریت کانال‌ها', '🛠 پنل سازنده']);
   rows.push(['👤 پنل کاربری', '🏠 منوی اصلی']);
   if (getCurrentSession_(userId)) rows.push(['▶️ ادامهٔ عملیات', '❌ لغو عملیات']);
   return replyKeyboard_(rows);
@@ -397,6 +390,16 @@ function sessionKeyboard_(session) {
     return withNavigation([['💾 فقط ثبت در فهرست'], ['📢 انتشار در کانال']]);
   }
   if (state === 'import_remix' && step === 'forward_message') return withNavigation(rows);
+  if (state === 'schedule_remix') return scheduleKeyboard_(session);
+  if (state === 'manage_remixes' && step === 'select') {
+    rows = (data.remix_labels || []).map(function (label) { return [String(label)]; });
+    const navigation = [];
+    if (Number(data.page || 0) > 0) navigation.push('⬅️ صفحهٔ قبل');
+    if (Number(data.page || 0) + 1 < Number(data.page_count || 0)) navigation.push('➡️ صفحهٔ بعد');
+    if (navigation.length) rows.push(navigation);
+    return withNavigation(rows);
+  }
+  if (state === 'edit_remix') return editRemixKeyboard_(session);
   if (state === 'delete_remix' && step === 'select') {
     rows = (data.remix_labels || []).map(function (label) { return [String(label)]; });
     const navigation = [];
@@ -421,6 +424,12 @@ function sessionKeyboard_(session) {
   }
   if (state === 'remix_detail') {
     const remix = getRecord_('Remixes', String(data.remix_id || ''));
+    if (data.manage) {
+      if (remix && (remix.status === 'draft' || remix.status === 'scheduled')) rows.push(['📢 انتشار اکنون', '📅 زمان‌بندی']);
+      rows.push(['✏️ ویرایش', '🗑 حذف']);
+      rows.push(['⬅️ فهرست ریمیکس‌ها']);
+      return withNavigation(rows);
+    }
     return withNavigation(remix && remix.audio_file_id
       ? [['⬇️ دریافت موزیک', '⭐ افزودن به علاقه‌مندی‌ها']]
       : [['⭐ افزودن به علاقه‌مندی‌ها']]);
@@ -446,7 +455,10 @@ function sessionKeyboard_(session) {
   else if (state === 'remove_channel' && step === 'channel') rows = choices(data.choices);
   else if (state === 'remove_channel' && step === 'confirm') rows = [['✅ تأیید قطع اتصال']];
   else if (state === 'remove_membership' && step === 'choice') rows = choices(data.choices);
-  else if (state === 'remove_membership' && step === 'confirm') rows = [['✅ تأیید غیرفعال‌سازی']];
+  else if (state === 'remove_membership' && step === 'confirm') rows = [['✅ تأیید حذف عضویت']];
+  else if (state === 'edit_membership' && step === 'choice') rows = choices(data.choices);
+  else if (state === 'edit_membership' && step === 'field') rows = [['✏️ نام نمایشی', '🔗 لینک عضویت']];
+  else if (state === 'edit_membership' && step === 'value' && data.field === 'invite_url') rows = [['/clear']];
   else if (state === 'channel_setting' && step === 'channel') rows = choices(data.choices);
   else if (state === 'channel_setting' && step === 'field') rows = data.kind === 'template'
     ? [['📝 قالب کپشن', '🏷 هشتگ پیش‌فرض']]
@@ -457,8 +469,11 @@ function sessionKeyboard_(session) {
   } else if (state === 'owner_add_remixer' && step === 'permissions') return permissionKeyboard_(data.permissions || [], true);
   else if (state === 'owner_edit_permissions' && step === 'permissions') return permissionKeyboard_(data.permissions || [], true);
   else if (state === 'owner_create_role' && step === 'permissions') return permissionKeyboard_(data.permissions || [], true);
+  else if (state === 'owner_configure_pasha' && step === 'confirm') rows = [['✅ تأیید تغییر Pasha']];
+  else if (state === 'owner_disable_pasha' && step === 'confirm') rows = [['✅ تأیید غیرفعال‌سازی Pasha']];
   else if (state === 'owner_disable_remixer' && step === 'confirm') rows = [['✅ تأیید غیرفعال‌سازی']];
   else if (state === 'set_user_status' && step === 'confirm') rows = [['✅ تأیید تغییر وضعیت']];
+  else if (state === 'add_membership' && step === 'channel_choice') rows = choices(data.choices);
   else if (state === 'add_membership' && step === 'invite_url') rows = [['⏭ رد کردن']];
   else if (state === 'add_membership' && step === 'label') rows = [['⏭ رد کردن']];
   else if (state === 'add_channel' && (step === 'display_name' || step === 'description')) rows = [['⏭ رد کردن']];
@@ -498,13 +513,26 @@ function sessionPrompt_(session) {
     'upload_remix:ad_id': 'شناسهٔ تبلیغ فعال را وارد کنید یا رد کنید.',
     'upload_remix:access_level': 'سطح دسترسی رایگان یا VIP را انتخاب کنید.',
     'upload_remix:confirm': 'پیش‌نمایش را تأیید، ویرایش یا لغو کنید.',
-    'schedule_remix:remix_id': 'شناسهٔ پیش‌نویس را وارد کنید.',
+    'schedule_remix:remix': 'ریمیکس را از فهرست انتخاب کنید.',
+    'schedule_remix:calendar': 'تقویم شمسی یا میلادی را انتخاب کنید.',
+    'schedule_remix:year': 'سال را با دکمه انتخاب کنید.',
+    'schedule_remix:month': 'ماه را با دکمه انتخاب کنید.',
+    'schedule_remix:day': 'روز را با دکمه انتخاب کنید.',
+    'schedule_remix:hour': 'ساعت تهران را با دکمه انتخاب کنید.',
+    'schedule_remix:minute': 'دقیقه را با دکمه انتخاب کنید.',
+    'schedule_remix:confirm': 'زمان‌بندی را تأیید کنید یا تاریخ را تغییر دهید.',
+    'manage_remixes:select': 'ریمیکس را برای دیدن آمار و اقدامات مدیریتی انتخاب کنید.',
+    'edit_remix:field': 'بخش موردنظر را برای ویرایش انتخاب کنید.',
+    'edit_remix:value': 'مقدار جدید را وارد کنید یا فایل جدید بفرستید.',
     'delete_remix:select': 'ریمیکسی را که می‌خواهید حذف کنید از فهرست انتخاب کنید.',
     'import_remix:channel': 'کانال مقصد را برای ریمیکس فورواردشده انتخاب کنید.',
     'import_remix:forward_message': 'یک پست ریمیکس را از کانال فوروارد کنید.',
     'import_remix:choice': 'پیش‌نویس را فقط ذخیره کنید یا همین حالا در کانال منتشر کنید.',
     'delete_remix:confirm': 'حذف ریمیکس انتخاب‌شده را تأیید یا لغو کنید.',
-    'schedule_remix:time': 'زمان آینده را با قالب YYYY-MM-DD HH:MM وارد کنید.',
+
+    'owner_configure_pasha:telegram_id': 'آیدی عددی تلگرام Pasha را وارد کنید.',
+    'owner_configure_pasha:confirm': 'تغییر حساب اختصاصی Pasha را تأیید یا لغو کنید.',
+    'owner_disable_pasha:confirm': 'غیرفعال‌سازی پنل Pasha را تأیید کنید.',
     'owner_add_remixer:telegram_id': 'آیدی عددی تلگرام ریمیکسر را وارد کنید.',
     'owner_add_remixer:display_name': 'نام نمایشی ریمیکسر را وارد کنید.',
     'owner_add_remixer:title': 'عنوان/سمت ریمیکسر را وارد کنید.',
@@ -526,8 +554,12 @@ function sessionPrompt_(session) {
     'ad_create:body': 'متن تبلیغ را وارد کنید.',
     'ad_create:url': 'لینک HTTPS را وارد کنید یا رد کنید.',
     'ad_create:button': 'متن دکمهٔ تبلیغ را وارد کنید یا رد کنید.',
-    'add_membership:scope_channel_id': 'شناسهٔ کانال مقصد را وارد کنید.',
+    'add_membership:channel_choice': 'کانال مقصد را از فهرست مشترک انتخاب کنید.',
+    'add_membership:scope_channel_id': 'کانال مقصد را انتخاب یا شناسهٔ آن را وارد کنید.',
     'add_membership:channel_id': 'شناسهٔ کانال عضویت اجباری را وارد کنید.',
+    'edit_membership:choice': 'قانون عضویت مشترک را انتخاب کنید.',
+    'edit_membership:field': 'فیلد نام یا لینک عضویت را انتخاب کنید.',
+    'edit_membership:value': 'مقدار جدید را وارد کنید.',
     'add_membership:invite_url': 'لینک عضویت را وارد کنید یا رد کنید.',
     'add_membership:label': 'نام نمایشی کانال را وارد کنید یا رد کنید.',
     'remove_membership:choice': 'قانون عضویت را انتخاب کنید.',

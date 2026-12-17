@@ -112,18 +112,18 @@ function runBroadcastQueue_() {
     if (!jobs.length) return;
     const users = listRecords_('Users'); // append-only row order keeps the cursor stable between runs.
     const job = jobs[0];
-    const neededPermission = job.kind === 'forward' ? 'P1' : 'P7';
     const jobOwnerId = String(job.owner_id || '');
     const createdBy = String(job.created_by || job.owner_id || '');
-    const creatorInScope = isOwner_(createdBy) || createdBy === jobOwnerId;
-    const creatorAuthorized = isOwner_(createdBy) ||
-      (createdBy === jobOwnerId && hasPermission_(createdBy, neededPermission));
-    if (!creatorInScope || !creatorAuthorized) {
+    const forwardRemix = job.kind === 'forward' ? getRecord_('Remixes', String(job.remix_id)) : null;
+    const creatorAuthorized = job.kind === 'forward'
+      ? Boolean(forwardRemix && String(forwardRemix.owner_id) === jobOwnerId && canManageRemix_(createdBy, forwardRemix))
+      : Boolean(isOwner_(createdBy) && jobOwnerId === String(getOwnerId_()));
+    if (!creatorAuthorized) {
       job.status = 'failed';
       job.updated_at = new Date();
       saveRecord_('BroadcastQueue', job);
       logActivity_('system', 'broadcast', 'permission_expired', job.job_id, 'failed', {
-        owner_id: jobOwnerId, created_by: createdBy, permission: neededPermission
+        owner_id: jobOwnerId, created_by: createdBy, kind: job.kind
       });
       return;
     }
@@ -242,10 +242,7 @@ function runPublishQueue_() {
       }
       const ownerId = String(remix.owner_id);
       const createdBy = String(job.created_by || ownerId);
-      const creatorInScope = isOwner_(createdBy) || createdBy === ownerId;
-      const creatorAuthorized = isOwner_(createdBy) ||
-        (createdBy === ownerId && hasPermission_(createdBy, 'P1'));
-      if (!creatorInScope || !creatorAuthorized) {
+      if (!canManageRemix_(createdBy, remix)) {
         job.status = 'failed';
         saveRecord_('PublishQueue', job);
         logActivity_('system', 'publish_queue', 'permission_expired', job.job_id, 'failed', {
@@ -253,7 +250,7 @@ function runPublishQueue_() {
         });
         return;
       }
-      publishRemix_(Number(ownerId), ownerId, remix.remix_id);
+      publishRemix_(Number(createdBy), createdBy, remix.remix_id);
       const current = getRecord_('Remixes', String(remix.remix_id));
       job.status = current && current.status === 'published' ? 'completed' : 'failed';
       saveRecord_('PublishQueue', job);

@@ -261,8 +261,8 @@ function handleRemixForwardImport_(message, session) {
     const media = imported.audio_file_id ? 'Audio' : imported.demo_file_id ? 'Voice' : imported.video_file_id ? 'Video' : imported.cover_file_id ? 'Photo' : 'Text';
     return sendPlatformText_(chatId,
       '✅ از «' + (origin.title || origin.chat_id) + '» دریافت و در فهرست ریمیکس‌های شما به‌صورت پیش‌نویس ثبت شد.\n\n' +
-      '🎵 ' + remix.title + ' — Remix\n🎤 Artist:\n' + artists + '\n🎚 Remixer: ' + (remix.remixer_name || '—') +
-      '\n📝 Story: ' + (remix.description || '—') +
+      '🎵 ' + remix.title + ' — Remix\n🎤 Artist:\n' + artists +
+      '\n📝 Details: ' + (remix.description || '—') +
       (remix.hashtags ? '\n🏷 ' + remix.hashtags : '') +
       '\n📎 رسانه: ' + media + '\nشناسهٔ پیش‌نویس: ' + remix.remix_id + '\n\nفقط ذخیره شود یا همین حالا در کانال مقصد منتشر شود؟',
       sessionKeyboard_(choiceSession)
@@ -271,7 +271,7 @@ function handleRemixForwardImport_(message, session) {
 
   if (session.step === 'choice') {
     const remix = getRecord_('Remixes', String(data.remix_id || ''));
-    if (!remix || remix.status !== 'draft' || (!isOwner_(userId) && String(remix.owner_id) !== userId)) {
+    if (!remix || remix.status !== 'draft' || !canManageRemix_(userId, remix)) {
       clearSession_(userId);
       return sendPlatformText_(chatId, 'پیش‌نویس پیدا نشد یا دیگر در دسترس نیست.', remixManagementKeyboard_(userId));
     }
